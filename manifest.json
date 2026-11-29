@@ -1,0 +1,20 @@
+JSON
+{
+  "name": "Japan Trip Trip Day",
+  "short_name": "Japan Trip Trip Day",
+  "description": "日本自由行互動美食雷達、實時公休防伏與司機溝通卡",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "./icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
