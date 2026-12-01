@@ -3240,87 +3240,137 @@
       }
     })();
   </script>
- <!-- ===== UPGRADE MODULE 2: 手機拖曳修復 + 即時天氣 + 一鍵生成日語卡 (已移除退稅計算器) ===== -->
+ <!-- ===== UPGRADE PACK v2: 統一拖曳(手機+電腦) + 導航 + 憑證保險箱 + 雙源天氣 + 一鍵日語卡 ===== -->
 <style>
-  /* 加大手機觸控拖曳手把，並鎖定觸控避免同捲動打架 */
-  .up-drag-handle {
-    touch-action: none;
-    padding: 6px 9px !important;
-    background: var(--slate-100);
-    border: 1px solid var(--slate-200);
-    color: var(--slate-600) !important;
-    font-weight: 900;
+  .up-toolbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    margin-top: 5px; padding-top: 8px; border-top: 1px dashed var(--slate-200);
   }
-  .stop-item.up2-touch-dragging {
-    position: relative;
-    z-index: 20;
-    transform: scale(1.02);
+  .up-order-group, .up-action-group {
+    display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
+  }
+  .up-drag-handle {
+    display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+    padding: 6px 10px; border-radius: 9px; font-size: 11px; font-weight: 900;
+    background: var(--slate-100); color: var(--slate-700);
+    border: 1px solid var(--slate-300);
+    cursor: grab; user-select: none; -webkit-user-select: none;
+    touch-action: none;
+  }
+  .up-drag-handle:active { cursor: grabbing; background: var(--indigo-50); color: var(--indigo-700); }
+  .up-mini-btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+    padding: 6px 8px; border-radius: 9px; font-size: 11px; font-weight: 800;
+    background: var(--slate-100); color: var(--slate-700);
+    border: 1px solid var(--slate-200); transition: transform 0.12s ease;
+  }
+  .up-mini-btn:active { transform: scale(0.95); }
+  .up-mini-btn:disabled { opacity: 0.35; pointer-events: none; }
+  .up-nav-btn { background: var(--blue-50); color: var(--blue-600); border-color: var(--blue-200); }
+  .up-ticket-btn.has-docs { background: var(--indigo-600); color: var(--white); border-color: var(--indigo-600); }
+
+  .stop-item.up-dragging {
+    position: relative; z-index: 25; transform: scale(1.02);
     transition: transform 0.12s ease;
   }
-  .stop-item.up2-touch-dragging .stop-card {
+  .stop-item.up-dragging .stop-card {
     border: 2px solid var(--indigo-600);
-    box-shadow: var(--shadow-lg);
     background: var(--indigo-50);
+    box-shadow: var(--shadow-lg);
   }
+  @keyframes upFlash {
+    0% { box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.45); }
+    100% { box-shadow: var(--shadow-sm); }
+  }
+  .up-flash .stop-card { animation: upFlash 0.5s ease; }
 
-  /* Feature 3: 即時天氣預報卡片 */
-  .up2-weather-card {
+  /* 雙源天氣預報卡 */
+  .up-wx-card {
     background: linear-gradient(135deg, #0284c7 0%, #1d4ed8 100%);
-    color: var(--white);
-    border-radius: var(--radius-lg);
-    padding: 13px 14px;
-    box-shadow: var(--shadow-sm);
-    display: flex;
-    flex-direction: column;
-    gap: 9px;
+    color: var(--white); border-radius: var(--radius-lg);
+    padding: 13px 14px; box-shadow: var(--shadow-sm);
+    display: flex; flex-direction: column; gap: 9px;
   }
-  .up2-wx-top {
-    display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  }
-  .up2-wx-now {
-    display: flex; align-items: center; gap: 8px;
-  }
-  .up2-wx-ico { font-size: 26px; line-height: 1; }
-  .up2-wx-temp { font-size: 18px; font-weight: 900; line-height: 1.1; }
-  .up2-wx-city { font-size: 11px; color: #dbeafe; font-weight: 700; margin-top: 2px; }
-  .up2-wx-refresh {
+  .up-wx-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .up-wx-now { display: flex; align-items: center; gap: 8px; }
+  .up-wx-ico { font-size: 26px; line-height: 1; }
+  .up-wx-temp { font-size: 18px; font-weight: 900; line-height: 1.15; }
+  .up-wx-city { font-size: 11px; color: #dbeafe; font-weight: 700; margin-top: 2px; }
+  .up-wx-refresh {
     padding: 5px 9px; border-radius: 999px; font-size: 10px; font-weight: 800;
     background: rgba(255, 255, 255, 0.16); color: var(--white);
-    border: 1px solid rgba(255, 255, 255, 0.25);
+    border: 1px solid rgba(255, 255, 255, 0.25); flex-shrink: 0;
   }
-  .up2-wx-strip {
-    display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px;
-  }
-  .up2-wx-day {
+  .up-wx-strip { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+  .up-wx-day {
     flex-shrink: 0; min-width: 66px; padding: 7px 6px; border-radius: 12px;
     background: rgba(255, 255, 255, 0.13); border: 1px solid rgba(255, 255, 255, 0.16);
     text-align: center; color: var(--white);
   }
-  .up2-wx-day.active {
-    background: rgba(255, 255, 255, 0.94); color: var(--navy-900);
-  }
-  .up2-wx-day-lbl { font-size: 10px; font-weight: 800; opacity: 0.85; }
-  .up2-wx-day-ico { font-size: 16px; margin: 2px 0; }
-  .up2-wx-day-tmp { font-size: 10px; font-weight: 800; }
-  .up2-wx-day-rain { font-size: 9px; font-weight: 800; color: #bae6fd; margin-top: 1px; }
-  .up2-wx-day.active .up2-wx-day-rain { color: #0284c7; }
-  .up2-wx-alert {
+  .up-wx-day.active { background: rgba(255, 255, 255, 0.94); color: var(--navy-900); }
+  .up-wx-day-lbl { font-size: 10px; font-weight: 800; opacity: 0.85; }
+  .up-wx-day-ico { font-size: 16px; margin: 2px 0; }
+  .up-wx-day-tmp { font-size: 10px; font-weight: 800; }
+  .up-wx-day-rain { font-size: 9px; font-weight: 800; color: #bae6fd; margin-top: 1px; }
+  .up-wx-day.active .up-wx-day-rain { color: #0284c7; }
+  .up-wx-alert {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
     background: rgba(254, 243, 199, 0.96); color: var(--amber-900);
     border-radius: 12px; padding: 8px 10px; font-size: 11px; font-weight: 800;
   }
-  .up2-wx-alert.done {
-    background: rgba(236, 253, 245, 0.94); color: var(--emerald-600);
+  .up-wx-alert.done { background: rgba(236, 253, 245, 0.94); color: var(--emerald-600); }
+
+  /* 離線憑證保險箱 */
+  .up-vault-form {
+    display: flex; flex-direction: column; gap: 8px;
+    background: var(--slate-50); border: 1px solid var(--slate-200);
+    border-radius: 14px; padding: 11px;
+  }
+  .up-vault-row { display: grid; grid-template-columns: 1fr 106px; gap: 7px; }
+  .up-file-label {
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 10px 12px; border-radius: 12px; font-size: 12px; font-weight: 800;
+    background: var(--indigo-600); color: var(--white); cursor: pointer;
+    box-shadow: 0 3px 10px rgba(79, 70, 229, 0.25);
+  }
+  .up-vault-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 9px; margin-top: 10px; }
+  .up-doc-card {
+    background: var(--white); border: 1px solid var(--slate-200);
+    border-radius: 14px; overflow: hidden; display: flex; flex-direction: column;
+  }
+  .up-doc-thumb { width: 100%; height: 112px; object-fit: cover; background: var(--slate-100); cursor: pointer; display: block; }
+  .up-doc-body { padding: 8px 9px; display: flex; flex-direction: column; gap: 5px; }
+  .up-doc-title { font-size: 12px; font-weight: 800; color: var(--navy-900); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .up-doc-meta { display: flex; align-items: center; justify-content: space-between; font-size: 10px; color: var(--slate-500); font-weight: 700; }
+  .up-vault-empty {
+    text-align: center; padding: 16px 10px; font-size: 12px; color: var(--slate-500);
+    background: var(--slate-50); border-radius: 12px; border: 1px dashed var(--slate-300); margin-top: 8px;
   }
 
-  /* 自訂日語卡快速標籤 */
-  .up2-gen-chips { display: flex; flex-wrap: wrap; gap: 5px; }
-  .up2-gen-chip {
-    padding: 5px 9px; border-radius: 999px; font-size: 11px; font-weight: 800;
-    background: var(--indigo-50); color: var(--indigo-700);
-    border: 1px solid var(--indigo-200);
+  /* 全螢幕高對比 QR 檢視器 */
+  .up-viewer {
+    position: fixed; inset: 0; z-index: 130; background: #ffffff; color: var(--navy-900);
+    display: flex; flex-direction: column;
+    padding: calc(12px + env(safe-area-inset-top, 0px)) 14px calc(16px + env(safe-area-inset-bottom, 0px));
   }
-  .up2-gen-chip:active { transform: scale(0.95); }
+  .up-viewer.dark { background: #020617; color: #ffffff; }
+  .up-viewer-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 10px; }
+  .up-viewer-title { font-size: 14px; font-weight: 900; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .up-viewer-stage {
+    flex: 1; overflow: auto; display: flex; align-items: center; justify-content: center;
+    border-radius: 16px; border: 1px solid var(--slate-200); background: rgba(148, 163, 184, 0.08); padding: 8px;
+  }
+  .up-viewer-stage img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
+  .up-viewer-stage.zoomed { align-items: flex-start; justify-content: flex-start; }
+  .up-viewer-stage.zoomed img { max-width: none; max-height: none; width: 185%; }
+  .up-viewer-foot { padding-top: 10px; display: flex; justify-content: space-between; font-size: 11px; font-weight: 700; opacity: 0.8; }
+
+  /* 自訂日語卡快捷標籤 */
+  .up-gen-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .up-gen-chip {
+    padding: 5px 9px; border-radius: 999px; font-size: 11px; font-weight: 800;
+    background: var(--indigo-50); color: var(--indigo-700); border: 1px solid var(--indigo-200);
+  }
 </style>
 
 <script>
@@ -3331,7 +3381,10 @@
   const ORDER_KEY = 'jttd_stop_order_v1';
   const API_KEY_STORAGE = 'jttd_gemini_key';
   const CUSTOM_JP_KEY = 'jttd_custom_jp_cards_v1';
+  const DB_NAME = 'jttd_vault_db';
+  const STORE_NAME = 'vouchers';
 
+  const CAT_LABELS = { flight: '✈️ 機票', hotel: '🏨 酒店', train: '🚆 車票', ticket: '🎟️ 門票', other: '📄 其他' };
   const CITY_COORDS = {
     fukuoka: { name: '福岡', lat: 33.5902, lng: 130.4080 },
     tokyo: { name: '東京', lat: 35.6812, lng: 139.7671 },
@@ -3339,7 +3392,6 @@
     hokkaido: { name: '札幌・北海道', lat: 43.0618, lng: 141.3545 }
   };
 
-  // 通用萬用卡（完全取代原本預設的進擊的巨人卡）
   const UNIVERSAL_CARDS = [
     {
       id: 'univ_taxi_dest',
@@ -3359,7 +3411,6 @@
     }
   ];
 
-  // 離線常用短句庫（斷網備援）
   const OFFLINE_PHRASES = [
     { match: /蔥|葱/, jp: 'すみません、ネギ抜きでお願いします。', romaji: 'Sumimasen, negi nuki de onegaishimasu.' },
     { match: /走辣|唔要辣|不要辣|不辣/, jp: '辛くしないでください。', romaji: 'Karaku shinaide kudasai.' },
@@ -3376,7 +3427,6 @@
     { match: /有位|幾位|等幾耐/, jp: 'すみません、2人ですが、入れますか？', romaji: 'Sumimasen, futari desu ga, hairemasu ka?' }
   ];
 
-  // 廣東話口語預處理
   const CANTO_MAP = [
     [/唔該/g, '請問'], [/唔好意思/g, '不好意思'], [/唔要/g, '不要'],
     [/走蔥|走葱/g, '不要蔥'], [/走辣/g, '不要辣'], [/走冰/g, '不要冰塊'],
@@ -3389,28 +3439,34 @@
     [/仲有冇/g, '還有沒有'], [/要幾耐/g, '需要多久']
   ];
 
+  let allVouchers = [];
+  let activeVaultCat = 'all';
+  let activeStopVault = null;
+  let timelineObserver = null;
+  let driverObserver = null;
+  let viewerZoomed = false;
+  let viewerDark = false;
   let weatherCache = {};
   let activeWxDayIdx = 0;
   let lastCitySig = '';
   let customCards = [];
-  let up2MegaText = null;
-  let driverObserver = null;
+  let upMegaText = null;
 
-  function esc2(s) {
+  function escU(s) {
     return String(s == null ? '' : s)
-      .replace(/&/g, '&').replace(/</g, '<')
-      .replace(/>/g, '>').replace(/"/g, '"');
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
-  let tTimer = null;
-  function toast2(msg, isWarn) {
+  let toastT = null;
+  function toastU(msg, isWarn) {
     const el = document.getElementById('toast');
     if (!el) return;
     document.getElementById('toast-ico').textContent = isWarn ? '⚠️' : '✅';
     document.getElementById('toast-msg').textContent = msg;
     el.classList.add('show');
-    clearTimeout(tTimer);
-    tTimer = setTimeout(() => el.classList.remove('show'), 2600);
+    clearTimeout(toastT);
+    toastT = setTimeout(() => el.classList.remove('show'), 2600);
   }
 
   function readBaseState() {
@@ -3424,77 +3480,89 @@
       return {
         key: 'custom_' + st.customCity.center.join(','),
         name: (st.customCity.title || '自訂城市').split(' ')[0],
-        lat: st.customCity.center[0],
-        lng: st.customCity.center[1]
+        lat: Number(st.customCity.center[0]) || 33.5902,
+        lng: Number(st.customCity.center[1]) || 130.4080
       };
     }
     const cid = st.cityId && CITY_COORDS[st.cityId] ? st.cityId : 'fukuoka';
     return Object.assign({ key: cid }, CITY_COORDS[cid]);
   }
 
-  function copy2(text, msg) {
+  function copyU(text, msg) {
     try {
       const ta = document.createElement('textarea');
-      ta.value = text;
-      ta.setAttribute('readonly', '');
-      ta.style.position = 'fixed';
-      ta.style.top = '-9999px';
-      document.body.appendChild(ta);
-      ta.select();
-      ta.setSelectionRange(0, 99999);
-      document.execCommand('copy');
-      document.body.removeChild(ta);
-      toast2(msg || '📋 已複製！');
+      ta.value = text; ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed'; ta.style.top = '-9999px';
+      document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, 99999);
+      document.execCommand('copy'); document.body.removeChild(ta);
+      toastU(msg || '📋 已複製！');
     } catch (e) {
-      if (navigator.clipboard) {
-        navigator.clipboard.writeText(text).then(() => toast2(msg || '📋 已複製！'));
-      }
+      if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => toastU(msg || '📋 已複製！'));
     }
   }
 
-  function speakJP2(text) {
+  function speakU(text) {
     if (!('speechSynthesis' in window)) {
-      toast2('此瀏覽器不支援語音，請改用巨字全螢幕', true);
-      return;
+      toastU('此瀏覽器不支援語音，請改用巨字全螢幕', true); return;
     }
     try {
       window.speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(text);
-      u.lang = 'ja-JP';
-      u.rate = 0.88;
+      u.lang = 'ja-JP'; u.rate = 0.88;
       window.speechSynthesis.speak(u);
-      toast2('🔊 正在朗讀日文...');
-    } catch (e) {
-      toast2('語音播放受限，請點選巨字全螢幕', true);
-    }
+      toastU('🔊 正在朗讀日文...');
+    } catch (e) { toastU('語音播放受限，請點選巨字全螢幕', true); }
   }
 
-  // ---------- 1. 手機觸控拖曳修復 ----------
-  function getDayOrderKeyCompat(items) {
+  function fetchWithTimeout(url, ms) {
+    if (typeof AbortController === 'undefined') return fetch(url);
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), ms || 8000);
+    return fetch(url, { signal: ctrl.signal }).finally(() => clearTimeout(t));
+  }
+
+  // ==================== 1. 統一拖曳排序(手機+電腦) + 導航 ====================
+  function loadOrders() {
+    try { return JSON.parse(localStorage.getItem(ORDER_KEY) || '{}'); } catch (e) { return {}; }
+  }
+  function saveOrders(map) {
+    try { localStorage.setItem(ORDER_KEY, JSON.stringify(map)); } catch (e) {}
+  }
+
+  function buildNavUrl(rawTitle) {
+    let t = String(rawTitle || '').trim();
+    if (t.includes('➔')) {
+      const p = t.split('➔').map(s => s.trim()).filter(Boolean);
+      t = p[p.length - 1] || t;
+    }
+    const q = t.match(/「([^」]{2,})」/);
+    if (q) t = q[1];
+    else {
+      t = t.replace(/^(早餐|午餐|晚餐|宵夜|慶功晚餐|入住|辦理\s*Check-in|辦理退房|Check-in|搭乘|前往|直達|往|逛|出發往|觀賞)[：:\s]*/i, '');
+      t = t.replace(/[（(]([^）)]+)[）)]/g, ' $1');
+      if (t.includes('/')) t = t.split('/')[0].trim();
+      t = t.replace(/\s+/g, ' ').trim();
+    }
+    const city = getActiveCityInfo();
+    const hasHint = /(福岡|博多|天神|由布|湯布院|日田|太宰府|門司|小倉|糸島|東京|新宿|澀谷|銀座|秋葉原|大阪|京都|札幌|小樽|登別|機場)/.test(t);
+    if (!hasHint) t = t + ' ' + city.name;
+    return 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(t);
+  }
+
+  function getDayOrderKey(items) {
     const hdr = (document.getElementById('hdr-title')?.textContent || '').trim();
     const rainy = document.getElementById('btn-rainy')?.classList.contains('active-rainy') ? 'rainy' : 'sunny';
     let anchor = '';
     for (const el of items) {
       const sid = el.querySelector('[data-toggle-stop]')?.getAttribute('data-toggle-stop') || '';
-      if (sid && !sid.startsWith('cs_')) {
-        anchor = sid.replace(/_[^_]+$/, '');
-        break;
-      }
+      if (sid && !sid.startsWith('cs_')) { anchor = sid.replace(/_[^_]+$/, ''); break; }
     }
     if (!anchor) anchor = (document.getElementById('hero-day-tag')?.textContent || 'day').trim();
     return hdr + '|' + anchor + '|' + rainy;
   }
 
-  function saveOrderSync(listEl) {
+  function refreshOrderButtons(listEl) {
     const items = Array.from(listEl.querySelectorAll(':scope > .stop-item'));
-    if (!items.length) return;
-    const key = getDayOrderKeyCompat(items);
-    const ids = items.map(el => el.dataset.upStopId || el.querySelector('[data-toggle-stop]')?.getAttribute('data-toggle-stop')).filter(Boolean);
-    try {
-      const map = JSON.parse(localStorage.getItem(ORDER_KEY) || '{}');
-      map[key] = ids;
-      localStorage.setItem(ORDER_KEY, JSON.stringify(map));
-    } catch (e) {}
     items.forEach((el, idx) => {
       const up = el.querySelector('.up-move-up');
       const dn = el.querySelector('.up-move-down');
@@ -3503,144 +3571,501 @@
     });
   }
 
-  function bindMobileTouchDrag() {
+  function persistCurrentOrder(listEl) {
+    const items = Array.from(listEl.querySelectorAll(':scope > .stop-item'));
+    if (!items.length) return;
+    const key = getDayOrderKey(items);
+    const ids = items.map(el => el.dataset.upStopId).filter(Boolean);
+    const map = loadOrders();
+    map[key] = ids;
+    saveOrders(map);
+    refreshOrderButtons(listEl);
+  }
+
+  function updateStopTicketBadges() {
+    const listEl = document.getElementById('timeline-list');
+    if (!listEl) return;
+    listEl.querySelectorAll('.up-ticket-btn').forEach(btn => {
+      const sid = btn.getAttribute('data-up-stop-vault');
+      const cnt = allVouchers.filter(v => v.stopId === sid).length;
+      btn.classList.toggle('has-docs', cnt > 0);
+      btn.textContent = cnt > 0 ? ('🎫 憑證 (' + cnt + ')') : '🎫 憑證';
+    });
+  }
+
+  function enhanceTimeline() {
+    const listEl = document.getElementById('timeline-list');
+    if (!listEl) return;
+    if (timelineObserver) timelineObserver.disconnect();
+    try {
+      const items = Array.from(listEl.querySelectorAll(':scope > .stop-item'));
+      if (!items.length) return;
+
+      const byId = new Map();
+      items.forEach(el => {
+        const sid = el.querySelector('[data-toggle-stop]')?.getAttribute('data-toggle-stop') || '';
+        el.dataset.upStopId = sid;
+        if (sid) byId.set(sid, el);
+      });
+
+      const saved = loadOrders()[getDayOrderKey(items)];
+      if (Array.isArray(saved) && saved.length) {
+        const placed = new Set();
+        saved.forEach(id => {
+          const node = byId.get(id);
+          if (node) { listEl.appendChild(node); placed.add(id); }
+        });
+        items.forEach(el => { if (!placed.has(el.dataset.upStopId)) listEl.appendChild(el); });
+      }
+
+      Array.from(listEl.querySelectorAll(':scope > .stop-item')).forEach(el => {
+        const card = el.querySelector('.stop-card');
+        if (!card || card.querySelector('.up-toolbar')) return;
+        const sid = el.dataset.upStopId || '';
+        const title = card.querySelector('.stop-title')?.textContent?.trim() || '';
+        const navUrl = buildNavUrl(title);
+        const docCnt = allVouchers.filter(v => v.stopId === sid).length;
+
+        const bar = document.createElement('div');
+        bar.className = 'up-toolbar';
+        bar.innerHTML =
+          '<div class="up-order-group">' +
+            '<button type="button" class="up-drag-handle" title="按住上下拖曳">⋮⋮ 拖曳</button>' +
+            '<button type="button" class="up-mini-btn up-move-up" data-up-move="up" aria-label="上移">↑</button>' +
+            '<button type="button" class="up-mini-btn up-move-down" data-up-move="down" aria-label="下移">↓</button>' +
+          '</div>' +
+          '<div class="up-action-group">' +
+            '<button type="button" class="up-mini-btn up-ticket-btn ' + (docCnt > 0 ? 'has-docs' : '') + '" data-up-stop-vault="' + escU(sid) + '" data-up-stop-title="' + escU(title) + '">' + (docCnt > 0 ? '🎫 憑證 (' + docCnt + ')' : '🎫 憑證') + '</button>' +
+            '<a class="up-mini-btn up-nav-btn" href="' + navUrl + '" target="_blank" rel="noopener" data-stop-prop="1">📍 導航</a>' +
+          '</div>';
+        card.appendChild(bar);
+      });
+
+      refreshOrderButtons(listEl);
+    } finally {
+      if (timelineObserver) timelineObserver.observe(listEl, { childList: true });
+    }
+  }
+
+  function moveStopItem(itemEl, dir) {
+    const listEl = document.getElementById('timeline-list');
+    if (!listEl || !itemEl) return;
+    if (timelineObserver) timelineObserver.disconnect();
+    try {
+      if (dir === 'up' && itemEl.previousElementSibling) listEl.insertBefore(itemEl, itemEl.previousElementSibling);
+      else if (dir === 'down' && itemEl.nextElementSibling) listEl.insertBefore(itemEl.nextElementSibling, itemEl);
+      else return;
+      itemEl.classList.remove('up-flash');
+      void itemEl.offsetWidth;
+      itemEl.classList.add('up-flash');
+      persistCurrentOrder(listEl);
+      toastU('已調整行程次序');
+    } finally {
+      if (timelineObserver) timelineObserver.observe(listEl, { childList: true });
+    }
+  }
+
+  // 統一 Pointer Events 拖曳：電腦滑鼠同手機手指完全共用，零衝突
+  function bindUnifiedDrag() {
     const listEl = document.getElementById('timeline-list');
     if (!listEl) return;
     let draggingItem = null;
+    let activePointerId = null;
     let moved = false;
 
-    listEl.addEventListener('touchstart', (e) => {
-      const handle = e.target.closest('.up-drag-handle');
-      if (!handle) return;
-      const item = handle.closest('.stop-item');
-      if (!item) return;
-      draggingItem = item;
-      moved = false;
-      item.classList.add('up2-touch-dragging');
-    }, { passive: true });
-
-    listEl.addEventListener('touchmove', (e) => {
-      if (!draggingItem || !e.touches || !e.touches.length) return;
-      e.preventDefault();
-      const y = e.touches[0].clientY;
-
+    const handleMoveY = (clientY) => {
+      if (!draggingItem) return;
       const prev = draggingItem.previousElementSibling;
       if (prev && prev.classList.contains('stop-item')) {
         const pr = prev.getBoundingClientRect();
-        if (y < pr.top + pr.height * 0.55) {
+        if (clientY < pr.top + pr.height * 0.55) {
+          if (timelineObserver) timelineObserver.disconnect();
           listEl.insertBefore(draggingItem, prev);
-          saveOrderSync(listEl);
+          persistCurrentOrder(listEl);
+          if (timelineObserver) timelineObserver.observe(listEl, { childList: true });
           moved = true;
           return;
         }
       }
-
       const next = draggingItem.nextElementSibling;
       if (next && next.classList.contains('stop-item')) {
         const nr = next.getBoundingClientRect();
-        if (y > nr.top + nr.height * 0.45) {
+        if (clientY > nr.top + nr.height * 0.45) {
+          if (timelineObserver) timelineObserver.disconnect();
           listEl.insertBefore(next, draggingItem);
-          saveOrderSync(listEl);
+          persistCurrentOrder(listEl);
+          if (timelineObserver) timelineObserver.observe(listEl, { childList: true });
           moved = true;
         }
       }
-    }, { passive: false });
+    };
 
-    const finishDrag = () => {
+    const endDrag = () => {
       if (!draggingItem) return;
-      draggingItem.classList.remove('up2-touch-dragging');
-      if (moved) toast2('✅ 已儲存拖曳後的新次序');
+      draggingItem.classList.remove('up-dragging');
+      if (moved) toastU('✅ 已儲存新行程次序');
       draggingItem = null;
+      activePointerId = null;
       moved = false;
     };
 
-    listEl.addEventListener('touchend', finishDrag);
-    listEl.addEventListener('touchcancel', finishDrag);
+    listEl.addEventListener('pointerdown', (e) => {
+      const handle = e.target.closest('.up-drag-handle');
+      if (!handle) return;
+      const item = handle.closest('.stop-item');
+      if (!item) return;
+      e.preventDefault();
+      draggingItem = item;
+      activePointerId = e.pointerId;
+      moved = false;
+      item.classList.add('up-dragging');
+      try { handle.setPointerCapture(e.pointerId); } catch (_) {}
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!draggingItem || (activePointerId !== null && e.pointerId !== activePointerId)) return;
+      e.preventDefault();
+      handleMoveY(e.clientY);
+    }, { passive: false });
+
+    window.addEventListener('pointerup', (e) => {
+      if (activePointerId !== null && e.pointerId !== activePointerId) return;
+      endDrag();
+    });
+    window.addEventListener('pointercancel', endDrag);
   }
 
-  // ---------- 2. 即時天氣預報 & Plan B ----------
-  function wxMeta(code) {
-    if (code === 0) return { ico: '☀️', txt: '晴朗' };
-    if (code <= 3) return { ico: '⛅', txt: '多雲' };
-    if (code <= 48) return { ico: '🌫️', txt: '有霧' };
-    if (code <= 67) return { ico: '🌧️', txt: '有雨' };
-    if (code <= 77) return { ico: '❄️', txt: '降雪' };
-    if (code <= 82) return { ico: '🌦️', txt: '陣雨' };
+  // ==================== 2. 離線憑證保險箱 (IndexedDB) ====================
+  function openVaultDB() {
+    return new Promise((resolve, reject) => {
+      if (!window.indexedDB) return reject(new Error('不支援 IndexedDB'));
+      const req = indexedDB.open(DB_NAME, 1);
+      req.onupgradeneeded = (e) => {
+        const db = e.target.result;
+        if (!db.objectStoreNames.contains(STORE_NAME)) db.createObjectStore(STORE_NAME, { keyPath: 'id' });
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function dbGetAll() {
+    try {
+      const db = await openVaultDB();
+      return await new Promise((resolve, reject) => {
+        const req = db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).getAll();
+        req.onsuccess = () => resolve((req.result || []).sort((a, b) => b.createdAt - a.createdAt));
+        req.onerror = () => reject(req.error);
+      });
+    } catch (e) { return []; }
+  }
+
+  async function dbPut(rec) {
+    const db = await openVaultDB();
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).put(rec);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  async function dbDelete(id) {
+    const db = await openVaultDB();
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  function processImageFile(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('讀取失敗'));
+      reader.onload = (ev) => {
+        const rawUrl = ev.target.result;
+        if (file.size <= 350 * 1024) return resolve({ dataUrl: rawUrl, sizeKB: Math.max(1, Math.round(file.size / 1024)) });
+        const img = new Image();
+        img.onerror = () => resolve({ dataUrl: rawUrl, sizeKB: Math.round(file.size / 1024) });
+        img.onload = () => {
+          const maxD = 1600;
+          let w = img.width, h = img.height;
+          if (w > maxD || h > maxD) {
+            if (w >= h) { h = Math.round(h * (maxD / w)); w = maxD; }
+            else { w = Math.round(w * (maxD / h)); h = maxD; }
+          }
+          const c = document.createElement('canvas');
+          c.width = w; c.height = h;
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          const out = c.toDataURL('image/jpeg', 0.88);
+          resolve({ dataUrl: out, sizeKB: Math.max(1, Math.round((out.length * 0.75) / 1024)) });
+        };
+        img.src = rawUrl;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function injectVaultUI() {
+    const staysTab = document.getElementById('tab-stays');
+    if (staysTab && !document.getElementById('up-vault-card')) {
+      const card = document.createElement('div');
+      card.id = 'up-vault-card'; card.className = 'card';
+      card.innerHTML =
+        '<div class="card-header"><div>' +
+          '<span class="badge badge-indigo">IndexedDB 離線快取・唔會上傳 GitHub</span>' +
+          '<h2 class="card-title" style="margin-top:6px;">🎫 門票 / QR Code 離線保險箱</h2>' +
+          '<p class="card-sub">儲存機票、酒店確認信與車飛截圖，斷網依然秒開掃碼</p>' +
+        '</div><span id="up-vault-stat" class="badge badge-emerald">0 張</span></div>' +
+        '<div class="up-vault-form">' +
+          '<div class="up-vault-row">' +
+            '<input id="up-vault-title" class="field-input" type="text" placeholder="憑證名稱（例：酒店確認信、車飛QR）">' +
+            '<select id="up-vault-cat" class="field-select">' +
+              '<option value="flight">✈️ 機票</option><option value="hotel" selected>🏨 酒店</option>' +
+              '<option value="train">🚆 車票</option><option value="ticket">🎟️ 門票</option><option value="other">📄 其他</option>' +
+            '</select>' +
+          '</div>' +
+          '<label class="up-file-label" for="up-vault-file">📷 選擇截圖 / 相片存入本機保險箱</label>' +
+          '<input id="up-vault-file" type="file" accept="image/*" class="hidden">' +
+        '</div>' +
+        '<div id="up-vault-filters" class="filter-scroll no-scrollbar" style="margin-top:10px;"></div>' +
+        '<div id="up-vault-grid"></div>';
+      staysTab.insertBefore(card, staysTab.firstChild);
+    }
+
+    const shell = document.querySelector('.app-shell');
+    if (shell && !document.getElementById('up-stop-vault-modal')) {
+      const m = document.createElement('div');
+      m.id = 'up-stop-vault-modal'; m.className = 'modal-backdrop hidden'; m.style.zIndex = '95';
+      m.innerHTML =
+        '<div class="modal-box no-scrollbar">' +
+          '<div class="modal-head"><div><h3 class="modal-title">🎫 行程專屬憑證與 QR Code</h3><div id="up-stop-vault-sub" class="card-sub"></div></div>' +
+          '<button type="button" class="modal-close" id="up-stop-vault-close">✕</button></div>' +
+          '<label class="up-file-label" for="up-stop-vault-file">＋ 上載此景點門票 / 預約截圖</label>' +
+          '<input id="up-stop-vault-file" type="file" accept="image/*" class="hidden">' +
+          '<div id="up-stop-vault-list"></div>' +
+        '</div>';
+      shell.appendChild(m);
+    }
+    if (shell && !document.getElementById('up-viewer')) {
+      const v = document.createElement('div');
+      v.id = 'up-viewer'; v.className = 'up-viewer hidden';
+      v.innerHTML =
+        '<div class="up-viewer-top">' +
+          '<div id="up-viewer-title" class="up-viewer-title">憑證檢視</div>' +
+          '<button type="button" class="mega-ctrl" id="up-viewer-zoom">🔍 放大</button>' +
+          '<button type="button" class="mega-ctrl" id="up-viewer-bg">🌗 底色</button>' +
+          '<button type="button" class="mega-ctrl" id="up-viewer-close">✕</button>' +
+        '</div>' +
+        '<div id="up-viewer-stage" class="up-viewer-stage"><img id="up-viewer-img" alt="離線憑證"></div>' +
+        '<div class="up-viewer-foot"><span>💡 掃描 QR Code 建議將螢幕調至最光</span><span id="up-viewer-meta"></span></div>';
+      shell.appendChild(v);
+    }
+  }
+
+  function renderDocCardsHTML(list) {
+    if (!list.length) return '<div class="up-vault-empty">暫未儲存憑證截圖，點上方按鈕即可加入本機離線快取。</div>';
+    return '<div class="up-vault-grid">' + list.map(doc =>
+      '<div class="up-doc-card">' +
+        '<img class="up-doc-thumb" src="' + doc.dataUrl + '" alt="' + escU(doc.title) + '" data-up-view="' + escU(doc.id) + '">' +
+        '<div class="up-doc-body">' +
+          '<div class="up-doc-title">' + escU(doc.title) + '</div>' +
+          '<div class="up-doc-meta"><span>' + (CAT_LABELS[doc.cat] || '📄') + ' · ' + (doc.sizeKB || 0) + 'KB</span>' +
+          '<button type="button" class="btn btn-danger-soft btn-sm" style="padding:2px 6px;font-size:10px;" data-up-del-doc="' + escU(doc.id) + '">🗑</button></div>' +
+        '</div>' +
+      '</div>'
+    ).join('') + '</div>';
+  }
+
+  function renderVaultUI() {
+    const stat = document.getElementById('up-vault-stat');
+    const filters = document.getElementById('up-vault-filters');
+    const grid = document.getElementById('up-vault-grid');
+    if (stat) {
+      const kb = allVouchers.reduce((s, v) => s + (v.sizeKB || 0), 0);
+      stat.textContent = allVouchers.length + ' 張 · ' + (kb >= 1024 ? ((kb / 1024).toFixed(1) + 'MB') : (kb + 'KB'));
+    }
+    if (filters) {
+      const cats = [
+        { k: 'all', lbl: '全部 (' + allVouchers.length + ')' },
+        { k: 'flight', lbl: '✈️ 機票' }, { k: 'hotel', lbl: '🏨 酒店' },
+        { k: 'train', lbl: '🚆 車票' }, { k: 'ticket', lbl: '🎟️ 門票' }, { k: 'other', lbl: '📄 其他' }
+      ];
+      filters.innerHTML = cats.map(c =>
+        '<button type="button" class="filter-chip ' + (activeVaultCat === c.k ? 'active-all' : '') + '" data-up-vcat="' + c.k + '">' + c.lbl + '</button>'
+      ).join('');
+    }
+    if (grid) {
+      const list = activeVaultCat === 'all' ? allVouchers : allVouchers.filter(v => v.cat === activeVaultCat);
+      grid.innerHTML = renderDocCardsHTML(list);
+    }
+    if (activeStopVault) {
+      const sList = document.getElementById('up-stop-vault-list');
+      if (sList) sList.innerHTML = renderDocCardsHTML(allVouchers.filter(v => v.stopId === activeStopVault.stopId));
+    }
+    updateStopTicketBadges();
+  }
+
+  async function handleVaultUpload(file, opts) {
+    if (!file) return;
+    try {
+      toastU('正在處理並快取截圖...');
+      const p = await processImageFile(file);
+      const fallback = file.name ? file.name.replace(/\.[^.]+$/, '') : '離線憑證';
+      await dbPut({
+        id: 'doc_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        title: (opts.title || '').trim() || fallback,
+        cat: opts.cat || 'ticket',
+        stopId: opts.stopId || '',
+        dataUrl: p.dataUrl, sizeKB: p.sizeKB, createdAt: Date.now()
+      });
+      allVouchers = await dbGetAll();
+      renderVaultUI();
+      toastU('✅ 已儲存至本機離線保險箱！');
+    } catch (e) { toastU('儲存失敗：瀏覽器可能封鎖了本機儲存空間', true); }
+  }
+
+  function openViewer(docId) {
+    const doc = allVouchers.find(v => v.id === docId);
+    if (!doc) return;
+    viewerZoomed = false; viewerDark = false;
+    document.getElementById('up-viewer-title').textContent = doc.title;
+    document.getElementById('up-viewer-img').src = doc.dataUrl;
+    document.getElementById('up-viewer-meta').textContent = (CAT_LABELS[doc.cat] || '憑證') + ' · ' + doc.sizeKB + 'KB';
+    document.getElementById('up-viewer-zoom').textContent = '🔍 放大';
+    document.getElementById('up-viewer').classList.remove('dark', 'hidden');
+    document.getElementById('up-viewer-stage').classList.remove('zoomed');
+  }
+
+  // ==================== 3. 雙源即時天氣預報 + Plan B ====================
+  function wxMetaWMO(code) {
+    const c = Number(code) || 0;
+    if (c === 0) return { ico: '☀️', txt: '晴朗' };
+    if (c <= 3) return { ico: '⛅', txt: '多雲' };
+    if (c <= 48) return { ico: '🌫️', txt: '有霧' };
+    if (c <= 67) return { ico: '🌧️', txt: '有雨' };
+    if (c <= 77) return { ico: '❄️', txt: '降雪' };
+    if (c <= 82) return { ico: '🌦️', txt: '陣雨' };
     return { ico: '⛈️', txt: '雷雨' };
+  }
+
+  function wxMetaWttr(code) {
+    const c = Number(code) || 113;
+    if (c === 113) return { ico: '☀️', txt: '晴朗' };
+    if (c === 116 || c === 119 || c === 122) return { ico: '⛅', txt: '多雲' };
+    if (c === 143 || c === 248 || c === 260) return { ico: '🌫️', txt: '有霧' };
+    if (c >= 320 && c <= 377) return { ico: '❄️', txt: '降雪' };
+    if (c >= 386) return { ico: '⛈️', txt: '雷雨' };
+    return { ico: '🌧️', txt: '有雨' };
   }
 
   function injectWeatherWidget() {
     const tab = document.getElementById('tab-itinerary');
     const hero = tab && tab.querySelector('.hero-card');
-    if (!tab || !hero || document.getElementById('up2-weather-box')) return;
+    if (!tab || !hero || document.getElementById('up-wx-box')) return;
     const box = document.createElement('div');
-    box.id = 'up2-weather-box';
-    box.className = 'up2-weather-card';
-    box.innerHTML = '<div style="font-size:12px;font-weight:700;">🌤️ 正在載入免 API Key 即時天氣...</div>';
+    box.id = 'up-wx-box'; box.className = 'up-wx-card';
+    box.innerHTML = '<div style="font-size:12px;font-weight:700;">🌤️ 正在連線取得即時天氣...</div>';
     tab.insertBefore(box, hero);
   }
 
-  function renderWeatherBox(city, data) {
-    const box = document.getElementById('up2-weather-box');
-    if (!box) return;
-    const cur = data.current || {};
-    const daily = data.daily || {};
-    const times = daily.time || [];
-    if (!times.length) return;
-    if (activeWxDayIdx >= times.length) activeWxDayIdx = 0;
+  function renderWeatherBox(city, norm) {
+    const box = document.getElementById('up-wx-box');
+    if (!box || !norm || !norm.days.length) return;
+    if (activeWxDayIdx >= norm.days.length) activeWxDayIdx = 0;
 
-    const curMeta = wxMeta(cur.weather_code);
     const wkNames = ['日', '一', '二', '三', '四', '五', '六'];
-
-    const stripHtml = times.map((tStr, i) => {
-      const parts = tStr.split('-');
-      const dObj = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-      const lbl = i === 0 ? '今日' : (Number(parts[1]) + '/' + Number(parts[2]) + ' 週' + wkNames[dObj.getDay()]);
-      const m = wxMeta(daily.weather_code[i]);
-      const rain = daily.precipitation_probability_max[i] ?? 0;
-      const tMin = Math.round(daily.temperature_2m_min[i]);
-      const tMax = Math.round(daily.temperature_2m_max[i]);
-      return '<button type="button" class="up2-wx-day ' + (i === activeWxDayIdx ? 'active' : '') + '" data-up2-wxday="' + i + '">' +
-        '<div class="up2-wx-day-lbl">' + lbl + '</div>' +
-        '<div class="up2-wx-day-ico">' + m.ico + '</div>' +
-        '<div class="up2-wx-day-tmp">' + tMin + '°/' + tMax + '°</div>' +
-        '<div class="up2-wx-day-rain">💧' + rain + '%</div>' +
+    const stripHtml = norm.days.map((d, i) => {
+      const p = d.date.split('-');
+      const dObj = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+      const lbl = i === 0 ? '今日' : (Number(p[1]) + '/' + Number(p[2]) + ' 週' + wkNames[dObj.getDay()]);
+      return '<button type="button" class="up-wx-day ' + (i === activeWxDayIdx ? 'active' : '') + '" data-up-wxday="' + i + '">' +
+        '<div class="up-wx-day-lbl">' + lbl + '</div>' +
+        '<div class="up-wx-day-ico">' + d.ico + '</div>' +
+        '<div class="up-wx-day-tmp">' + d.min + '°/' + d.max + '°</div>' +
+        '<div class="up-wx-day-rain">💧' + d.rain + '%</div>' +
       '</button>';
     }).join('');
 
-    const selRain = daily.precipitation_probability_max[activeWxDayIdx] ?? 0;
-    const selLabel = activeWxDayIdx === 0 ? '今日' : times[activeWxDayIdx].slice(5).replace('-', '/');
+    const sel = norm.days[activeWxDayIdx];
+    const selLbl = activeWxDayIdx === 0 ? '今日' : sel.date.slice(5).replace('-', '/');
     const isRainyMode = document.getElementById('btn-rainy')?.classList.contains('active-rainy');
-
     let alertHtml = '';
-    if (selRain >= 60) {
-      if (isRainyMode) {
-        alertHtml = '<div class="up2-wx-alert done"><span>☔ ' + esc2(city.name) + ' ' + selLabel + '降雨機率 ' + selRain + '% — 已開啟落雨室內備案</span></div>';
-      } else {
-        alertHtml = '<div class="up2-wx-alert">' +
-          '<span>☔ ' + esc2(city.name) + ' ' + selLabel + '降雨機率 ' + selRain + '%，建議轉用室內備案</span>' +
-          '<button type="button" class="btn btn-navy btn-sm" id="up2-btn-switch-rain" style="flex-shrink:0;">一鍵 Plan B</button>' +
-        '</div>';
-      }
+    if (sel.rain >= 60) {
+      alertHtml = isRainyMode
+        ? '<div class="up-wx-alert done"><span>☔ ' + escU(city.name) + ' ' + selLbl + '降雨機率 ' + sel.rain + '% — 已開啟落雨室內備案</span></div>'
+        : '<div class="up-wx-alert"><span>☔ ' + escU(city.name) + ' ' + selLbl + '降雨機率 ' + sel.rain + '%，建議轉室內備案</span><button type="button" class="btn btn-navy btn-sm" id="up-btn-rain" style="flex-shrink:0;">一鍵 Plan B</button></div>';
     }
 
     box.innerHTML =
-      '<div class="up2-wx-top">' +
-        '<div class="up2-wx-now">' +
-          '<span class="up2-wx-ico">' + curMeta.ico + '</span>' +
-          '<div>' +
-            '<div class="up2-wx-temp">' + Math.round(cur.temperature_2m ?? 0) + '°C · ' + curMeta.txt + '</div>' +
-            '<div class="up2-wx-city">📍 ' + esc2(city.name) + ' 即時天氣 & 未來 7 日降雨預報</div>' +
-          '</div>' +
-        '</div>' +
-        '<button type="button" class="up2-wx-refresh" id="up2-wx-reload">↻ 更新</button>' +
+      '<div class="up-wx-top">' +
+        '<div class="up-wx-now"><span class="up-wx-ico">' + norm.curIco + '</span>' +
+        '<div><div class="up-wx-temp">' + norm.curTemp + '°C · ' + escU(norm.curTxt) + '</div>' +
+        '<div class="up-wx-city">📍 ' + escU(city.name) + ' 即時天氣 & ' + norm.days.length + '日預報（' + escU(norm.source) + '）</div></div></div>' +
+        '<button type="button" class="up-wx-refresh" id="up-wx-reload">↻ 更新</button>' +
       '</div>' +
-      '<div class="up2-wx-strip no-scrollbar">' + stripHtml + '</div>' +
+      '<div class="up-wx-strip no-scrollbar">' + stripHtml + '</div>' +
       alertHtml;
   }
 
+  async function fetchOpenMeteo(city) {
+    const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + city.lat + '&longitude=' + city.lng +
+      '&current_weather=true&daily=weathercode,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FTokyo&forecast_days=7';
+    const r = await fetchWithTimeout(url, 7000);
+    if (!r.ok) throw new Error('Open-Meteo HTTP ' + r.status);
+    const d = await r.json();
+    if (!d.daily || !d.daily.time) throw new Error('Open-Meteo 資料格式異常');
+    const cw = d.current_weather || {};
+    const cm = wxMetaWMO(cw.weathercode);
+    return {
+      source: 'Open-Meteo',
+      curTemp: Math.round(cw.temperature ?? 0),
+      curIco: cm.ico, curTxt: cm.txt,
+      days: d.daily.time.map((date, i) => {
+        const m = wxMetaWMO(d.daily.weathercode[i]);
+        return {
+          date, ico: m.ico,
+          min: Math.round(d.daily.temperature_2m_min[i]),
+          max: Math.round(d.daily.temperature_2m_max[i]),
+          rain: Number(d.daily.precipitation_probability_max[i]) || 0
+        };
+      })
+    };
+  }
+
+  async function fetchWttrBackup(city) {
+    const url = 'https://wttr.in/' + city.lat + ',' + city.lng + '?format=j1';
+    const r = await fetchWithTimeout(url, 7000);
+    if (!r.ok) throw new Error('wttr HTTP ' + r.status);
+    const d = await r.json();
+    const cc = d.current_condition && d.current_condition[0];
+    if (!cc || !Array.isArray(d.weather)) throw new Error('wttr 資料格式異常');
+    const cm = wxMetaWttr(cc.weatherCode);
+    return {
+      source: 'wttr.in 備援',
+      curTemp: Math.round(Number(cc.temp_C) || 0),
+      curIco: cm.ico, curTxt: cm.txt,
+      days: d.weather.map(w => {
+        const hrs = Array.isArray(w.hourly) ? w.hourly : [];
+        const maxRain = hrs.reduce((mx, h) => Math.max(mx, Number(h.chanceofrain) || 0), 0);
+        const midCode = hrs[4]?.weatherCode || hrs[0]?.weatherCode || 116;
+        const m = wxMetaWttr(midCode);
+        return {
+          date: w.date, ico: m.ico,
+          min: Math.round(Number(w.mintempC) || 0),
+          max: Math.round(Number(w.maxtempC) || 0),
+          rain: maxRain
+        };
+      })
+    };
+  }
+
   async function loadWeather(force) {
-    const box = document.getElementById('up2-weather-box');
+    const box = document.getElementById('up-wx-box');
     if (!box) return;
     const city = getActiveCityInfo();
     lastCitySig = city.key;
@@ -3651,101 +4076,98 @@
       return;
     }
 
+    let err1 = '', err2 = '';
     try {
-      const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + city.lat + '&longitude=' + city.lng +
-        '¤t=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FTokyo&forecast_days=7';
-      const res = await fetch(url);
-      if (!res.ok) throw new Error('Weather API error');
-      const data = await res.json();
-      weatherCache[city.key] = { ts: Date.now(), data };
-      renderWeatherBox(city, data);
-    } catch (e) {
-      box.innerHTML =
-        '<div class="up2-wx-top">' +
-          '<div style="font-size:12px;font-weight:800;">📶 離線狀態：連網後可查看 ' + esc2(city.name) + ' 即時天氣與降雨預報</div>' +
-          '<button type="button" class="up2-wx-refresh" id="up2-wx-reload">↻ 重試</button>' +
-        '</div>';
-    }
+      const norm = await fetchOpenMeteo(city);
+      weatherCache[city.key] = { ts: Date.now(), data: norm };
+      renderWeatherBox(city, norm);
+      return;
+    } catch (e) { err1 = e?.message || '無法連線'; }
+
+    try {
+      const norm = await fetchWttrBackup(city);
+      weatherCache[city.key] = { ts: Date.now(), data: norm };
+      renderWeatherBox(city, norm);
+      return;
+    } catch (e) { err2 = e?.message || '無法連線'; }
+
+    const isLocalFile = window.location.protocol === 'file:';
+    box.innerHTML =
+      '<div class="up-wx-top">' +
+        '<div style="font-size:11px;font-weight:800;line-height:1.45;">' +
+          '⚠️ 暫時未能載入 ' + escU(city.name) + ' 天氣（原因：' + escU(err1 + ' / ' + err2) + '）<br>' +
+          '<span style="opacity:0.85;font-weight:600;">' +
+          (isLocalFile ? '💡 偵測到用本機檔案打開：iPhone 檔案預覽器會封鎖網絡，改上 GitHub Pages 用 Safari 開即可正常顯示。' : '💡 請檢查 Wi-Fi 防火牆或 VPN 後按重試。') +
+          '</span>' +
+        '</div>' +
+        '<button type="button" class="up-wx-refresh" id="up-wx-reload">↻ 重試</button>' +
+      '</div>';
   }
 
-  // ---------- 3. 溝通日語卡升級 ----------
+  // ==================== 4. 溝通日語卡升級 ====================
   function loadCustomCards() {
-    try { customCards = JSON.parse(localStorage.getItem(CUSTOM_JP_KEY) || '[]'); }
-    catch (e) { customCards = []; }
+    try { customCards = JSON.parse(localStorage.getItem(CUSTOM_JP_KEY) || '[]'); } catch (e) { customCards = []; }
     if (!Array.isArray(customCards)) customCards = [];
   }
-
   function saveCustomCards() {
-    try { localStorage.setItem(CUSTOM_JP_KEY, JSON.stringify(customCards)); }
-    catch (e) {}
+    try { localStorage.setItem(CUSTOM_JP_KEY, JSON.stringify(customCards)); } catch (e) {}
   }
 
-  function renderUp2CardHTML(c, canDelete) {
+  function renderCardHTML(c, canDel) {
     return '<div class="jp-card">' +
       '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">' +
-        '<div class="jp-card-badge">' + esc2(c.badge || '✨ 自訂日語溝通卡') + '</div>' +
-        (canDelete ? '<button type="button" class="btn btn-danger-soft btn-sm" style="padding:2px 7px;font-size:10px;" data-up2-del-card="' + esc2(c.id) + '">🗑 刪除</button>' : '') +
+        '<div class="jp-card-badge">' + escU(c.badge || '✨ 自訂日語卡') + '</div>' +
+        (canDel ? '<button type="button" class="btn btn-danger-soft btn-sm" style="padding:2px 7px;font-size:10px;" data-up-del-card="' + escU(c.id) + '">🗑 刪除</button>' : '') +
       '</div>' +
-      '<div class="jp-text-box">' +
-        '<div>' + esc2(c.jp) + '</div>' +
-        (c.romaji ? '<div class="jp-romaji">' + esc2(c.romaji) + '</div>' : '') +
-      '</div>' +
-      '<p class="jp-zh">' + esc2(c.zh) + '</p>' +
-      (c.tip ? '<div class="jp-tip">' + esc2(c.tip) + '</div>' : '') +
+      '<div class="jp-text-box"><div>' + escU(c.jp) + '</div>' +
+      (c.romaji ? '<div class="jp-romaji">' + escU(c.romaji) + '</div>' : '') + '</div>' +
+      '<p class="jp-zh">' + escU(c.zh) + '</p>' +
+      (c.tip ? '<div class="jp-tip">' + escU(c.tip) + '</div>' : '') +
       '<div class="card-btn-row">' +
-        '<button type="button" class="btn btn-navy btn-sm" data-up2-mega="' + esc2(c.id) + '">📺 巨字全螢幕</button>' +
-        '<button type="button" class="btn btn-primary btn-sm" data-up2-speak="' + esc2(c.id) + '">🔊 日文朗讀</button>' +
-        '<button type="button" class="btn btn-soft btn-sm" data-up2-copy="' + esc2(c.id) + '">📋 複製</button>' +
-      '</div>' +
-    '</div>';
+        '<button type="button" class="btn btn-navy btn-sm" data-up-mega="' + escU(c.id) + '">📺 巨字全螢幕</button>' +
+        '<button type="button" class="btn btn-primary btn-sm" data-up-speak="' + escU(c.id) + '">🔊 日文朗讀</button>' +
+        '<button type="button" class="btn btn-soft btn-sm" data-up-copy="' + escU(c.id) + '">📋 複製</button>' +
+      '</div></div>';
   }
 
-  function findUp2Card(id) {
+  function findUpCard(id) {
     return customCards.find(c => c.id === id) || UNIVERSAL_CARDS.find(c => c.id === id) || null;
   }
 
   function injectCardGeneratorUI() {
     const cardsTab = document.getElementById('tab-cards');
-    if (!cardsTab || document.getElementById('up2-gen-card')) return;
-
-    const studio = document.createElement('div');
-    studio.id = 'up2-gen-card';
-    studio.className = 'card';
-    studio.style.display = 'flex';
-    studio.style.flexDirection = 'column';
-    studio.style.gap = '10px';
-    studio.innerHTML =
-      '<div class="card-header" style="margin-bottom:0;">' +
-        '<div>' +
-          '<span class="badge badge-indigo">支援廣東話短句・即時翻譯＋朗讀＋巨字卡</span>' +
-          '<h2 class="card-title" style="margin-top:6px;">✨ 一鍵生成自訂日語溝通卡</h2>' +
-          '<p class="card-sub">輸入你想同店員或司機講嘅簡短中文，一按即刻變大字日語卡</p>' +
-        '</div>' +
-      '</div>' +
+    if (!cardsTab || document.getElementById('up-gen-card')) return;
+    const box = document.createElement('div');
+    box.id = 'up-gen-card'; box.className = 'card';
+    box.style.display = 'flex'; box.style.flexDirection = 'column'; box.style.gap = '10px';
+    box.innerHTML =
+      '<div class="card-header" style="margin-bottom:0;"><div>' +
+        '<span class="badge badge-indigo">支援廣東話短句・即時翻譯＋朗讀＋巨字卡</span>' +
+        '<h2 class="card-title" style="margin-top:6px;">✨ 一鍵生成自訂日語溝通卡</h2>' +
+        '<p class="card-sub">輸入簡短中文，一按即刻變大字日語卡</p>' +
+      '</div></div>' +
       '<div style="display:flex;gap:6px;">' +
-        '<input id="up2-gen-input" class="field-input" type="text" placeholder="例：唔要蔥走辣 / 有冇大一碼？ / 幫我叫的士去博多站">' +
-        '<button type="button" class="btn btn-primary" id="up2-gen-btn" style="flex-shrink:0;">✨ 一鍵生成</button>' +
+        '<input id="up-gen-input" class="field-input" type="text" placeholder="例：唔要蔥走辣 / 有冇大一碼？ / 幫我叫的士">' +
+        '<button type="button" class="btn btn-primary" id="up-gen-btn" style="flex-shrink:0;">✨ 一鍵生成</button>' +
       '</div>' +
-      '<div class="up2-gen-chips">' +
-        '<button type="button" class="up2-gen-chip" data-up2-preset="唔要蔥走辣">唔要蔥走辣</button>' +
-        '<button type="button" class="up2-gen-chip" data-up2-preset="呢件有冇大一碼？">有冇大一碼？</button>' +
-        '<button type="button" class="up2-gen-chip" data-up2-preset="請問洗手間喺邊？">洗手間喺邊？</button>' +
-        '<button type="button" class="up2-gen-chip" data-up2-preset="幫我叫一架的士">幫我叫的士</button>' +
-        '<button type="button" class="up2-gen-chip" data-up2-preset="呢個可以免稅嗎？">可以免稅嗎？</button>' +
-        '<button type="button" class="up2-gen-chip" data-up2-preset="麻煩走冰外賣">走冰外賣</button>' +
+      '<div class="up-gen-chips">' +
+        '<button type="button" class="up-gen-chip" data-up-preset="唔要蔥走辣">唔要蔥走辣</button>' +
+        '<button type="button" class="up-gen-chip" data-up-preset="呢件有冇大一碼？">有冇大一碼？</button>' +
+        '<button type="button" class="up-gen-chip" data-up-preset="請問洗手間喺邊？">洗手間喺邊？</button>' +
+        '<button type="button" class="up-gen-chip" data-up-preset="幫我叫一架的士">幫我叫的士</button>' +
+        '<button type="button" class="up-gen-chip" data-up-preset="呢個可以免稅嗎？">可以免稅嗎？</button>' +
+        '<button type="button" class="up-gen-chip" data-up-preset="麻煩走冰外賣">走冰外賣</button>' +
       '</div>' +
-      '<div id="up2-custom-cards-list" style="display:flex;flex-direction:column;gap:10px;"></div>';
-    cardsTab.insertBefore(studio, cardsTab.firstChild);
+      '<div id="up-custom-cards-list" style="display:flex;flex-direction:column;gap:10px;"></div>';
+    cardsTab.insertBefore(box, cardsTab.firstChild);
   }
 
   function renderCustomCardsList() {
-    const listEl = document.getElementById('up2-custom-cards-list');
+    const listEl = document.getElementById('up-custom-cards-list');
     if (!listEl) return;
-    if (!customCards.length) {
-      listEl.innerHTML = '<div style="font-size:11px;color:var(--slate-500);text-align:center;padding:8px;background:var(--slate-50);border-radius:10px;border:1px dashed var(--slate-300);">暫未生成自訂卡，輸入短句或點上面常用捷徑即刻試下！</div>';
-      return;
-    }
-    listEl.innerHTML = customCards.map(c => renderUp2CardHTML(c, true)).join('');
+    listEl.innerHTML = customCards.length
+      ? customCards.map(c => renderCardHTML(c, true)).join('')
+      : '<div style="font-size:11px;color:var(--slate-500);text-align:center;padding:8px;background:var(--slate-50);border-radius:10px;border:1px dashed var(--slate-300);">暫未生成自訂卡，輸入短句或點上面捷徑即刻試下！</div>';
   }
 
   function replaceTitanDefaultCards() {
@@ -3756,226 +4178,224 @@
     try {
       const txt = (heading?.textContent || '') + (list.textContent || '');
       const hasTitan = /進擊|進撃|日田|巨人/.test(txt);
-      if (heading && (hasTitan || heading.textContent.includes('包車'))) {
-        heading.textContent = '🚕 萬用乘車與溝通卡';
-      }
-      if (hasTitan || !list.querySelector('[data-up2-mega]')) {
-        list.innerHTML = UNIVERSAL_CARDS.map(c => renderUp2CardHTML(c, false)).join('');
+      if (heading && (hasTitan || heading.textContent.includes('包車'))) heading.textContent = '🚕 萬用乘車與溝通卡';
+      if (hasTitan || !list.querySelector('[data-up-mega]')) {
+        list.innerHTML = UNIVERSAL_CARDS.map(c => renderCardHTML(c, false)).join('');
       }
     } finally {
       if (driverObserver) driverObserver.observe(list, { childList: true });
     }
   }
 
-  function normalizeCantonese(input) {
-    let out = String(input || '').trim();
-    CANTO_MAP.forEach(([re, rep]) => { out = out.replace(re, rep); });
-    return out;
-  }
-
   async function translateToJapanese(zhText) {
-    const cleanZh = normalizeCantonese(zhText);
+    let cleanZh = String(zhText || '').trim();
+    CANTO_MAP.forEach(([re, rep]) => { cleanZh = cleanZh.replace(re, rep); });
 
-    // 1. 若有設定 Gemini API Key
     let apiKey = '';
     try { apiKey = (localStorage.getItem(API_KEY_STORAGE) || '').trim(); } catch (e) {}
     if (apiKey) {
       try {
-        const prompt = '請將以下中文旅遊短句翻譯成自然、禮貌、日本店員／司機一眼看懂的簡短日文，只回傳單一 JSON：{"jp":"日文","romaji":"羅馬音"}。句子：' + zhText;
-        const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(apiKey), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+        const prompt = '請將以下中文旅遊短句翻譯成自然禮貌的簡短日文，只回傳單一 JSON：{"jp":"日文","romaji":"羅馬音"}。句子：' + zhText;
+        const r = await fetchWithTimeout('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(apiKey), 8000);
+        if (r && r.ok) {} // fallback below if POST needed
+        const pr = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(apiKey), {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
         });
-        const d = await r.json();
+        const d = await pr.json();
         const raw = d?.candidates?.[0]?.content?.parts?.[0]?.text || '';
         const parsed = JSON.parse(raw.replace(/```json/gi, '').replace(/```/g, '').trim());
         if (parsed && parsed.jp) return { jp: parsed.jp, romaji: parsed.romaji || '' };
       } catch (e) {}
     }
 
-    // 2. 免費即時翻譯 API
     try {
-      const gUrl = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=zh-TW&tl=ja&dt=t&dt=rm&q=' + encodeURIComponent(cleanZh);
-      const r = await fetch(gUrl);
+      const r = await fetchWithTimeout('https://translate.googleapis.com/translate_a/single?client=gtx&sl=zh-TW&tl=ja&dt=t&dt=rm&q=' + encodeURIComponent(cleanZh), 6500);
       if (r.ok) {
         const arr = await r.json();
         if (Array.isArray(arr) && Array.isArray(arr[0])) {
-          const jp = arr[0].map(seg => (typeof seg[0] === 'string' ? seg[0] : '')).join('').trim();
+          const jp = arr[0].map(s => (typeof s[0] === 'string' ? s[0] : '')).join('').trim();
           let romaji = '';
-          arr[0].forEach(seg => {
-            if (!romaji && typeof seg[2] === 'string' && seg[2].trim()) romaji = seg[2].trim();
-          });
+          arr[0].forEach(s => { if (!romaji && typeof s[2] === 'string' && s[2].trim()) romaji = s[2].trim(); });
           if (jp) return { jp, romaji };
         }
       }
     } catch (e) {}
 
-    // 3. 離線短句庫備援
-    for (const item of OFFLINE_PHRASES) {
-      if (item.match.test(zhText) || item.match.test(cleanZh)) {
-        return { jp: item.jp, romaji: item.romaji, offline: true };
+    try {
+      const r = await fetchWithTimeout('https://api.mymemory.translated.net/get?q=' + encodeURIComponent(cleanZh) + '&langpair=zh-TW|ja', 6500);
+      if (r.ok) {
+        const d = await r.json();
+        const jp = d?.responseData?.translatedText;
+        if (jp && !jp.includes('MYMEMORY WARNING')) return { jp: jp.trim(), romaji: '' };
       }
+    } catch (e) {}
+
+    for (const item of OFFLINE_PHRASES) {
+      if (item.match.test(zhText) || item.match.test(cleanZh)) return { jp: item.jp, romaji: item.romaji, offline: true };
     }
     return null;
   }
 
   async function generateCustomCard(inputText) {
     const txt = String(inputText || '').trim();
-    if (!txt) {
-      toast2('請先輸入簡短中文內容', true);
-      return;
-    }
-    const btn = document.getElementById('up2-gen-btn');
+    if (!txt) { toastU('請先輸入簡短中文內容', true); return; }
+    const btn = document.getElementById('up-gen-btn');
     if (btn) { btn.disabled = true; btn.textContent = '⏳ 生成中...'; }
-
     try {
       const res = await translateToJapanese(txt);
-      if (!res || !res.jp) {
-        toast2('目前處於離線狀態且未收錄此短句，請連網後再試', true);
-        return;
-      }
-      const newCard = {
+      if (!res || !res.jp) { toastU('目前未能連線翻譯且離線庫未收錄此句', true); return; }
+      customCards.unshift({
         id: 'cjp_' + Date.now(),
-        badge: '✨ 自訂日語卡' + (res.offline ? '（離線短句庫）' : ''),
-        jp: res.jp,
-        romaji: res.romaji || '',
-        zh: txt,
-        tip: ''
-      };
-      customCards.unshift(newCard);
-      saveCustomCards();
-      renderCustomCardsList();
-      const inp = document.getElementById('up2-gen-input');
+        badge: '✨ 自訂日語卡' + (res.offline ? '（離線庫）' : ''),
+        jp: res.jp, romaji: res.romaji || '', zh: txt, tip: ''
+      });
+      saveCustomCards(); renderCustomCardsList();
+      const inp = document.getElementById('up-gen-input');
       if (inp) inp.value = '';
-      toast2('✨ 已生成專屬日語溝通卡！');
+      toastU('✨ 已生成專屬日語溝通卡！');
     } finally {
       if (btn) { btn.disabled = false; btn.textContent = '✨ 一鍵生成'; }
     }
   }
 
-  function openUp2MegaModal(card) {
-    up2MegaText = card.jp;
-    document.getElementById('mega-jp').textContent = card.jp;
-    document.getElementById('mega-romaji').textContent = card.romaji || '';
-    document.getElementById('mega-zh').textContent = card.zh || '';
-    const modal = document.getElementById('mega-modal');
-    if (modal) modal.classList.remove('dark', 'hidden');
-  }
-
-  // ---------- 4. 事件綁定與啟動 ----------
-  function bindModule2Events() {
+  // ==================== 5. 統一事件綁定與啟動 ====================
+  function bindAllEvents() {
     const megaSpeakBtn = document.getElementById('btn-mega-speak');
     if (megaSpeakBtn) {
       megaSpeakBtn.addEventListener('click', (e) => {
-        if (up2MegaText) {
-          e.stopImmediatePropagation();
-          speakJP2(up2MegaText);
-        }
+        if (upMegaText) { e.stopImmediatePropagation(); speakU(upMegaText); }
       }, true);
     }
 
-    document.addEventListener('click', (e) => {
+    document.addEventListener('click', async (e) => {
       const t = e.target;
+      if (t.closest('[data-card-mega]')) { upMegaText = null; return; }
 
-      if (t.closest('[data-card-mega]')) {
-        up2MegaText = null;
+      const mv = t.closest('[data-up-move]');
+      if (mv) { moveStopItem(mv.closest('.stop-item'), mv.getAttribute('data-up-move')); return; }
+
+      const sv = t.closest('[data-up-stop-vault]');
+      if (sv) {
+        activeStopVault = { stopId: sv.getAttribute('data-up-stop-vault'), stopTitle: sv.getAttribute('data-up-stop-title') || '' };
+        document.getElementById('up-stop-vault-sub').textContent = activeStopVault.stopTitle;
+        renderVaultUI();
+        document.getElementById('up-stop-vault-modal').classList.remove('hidden');
         return;
       }
 
-      // 天氣點擊事件
-      const wxDay = t.closest('[data-up2-wxday]');
+      const vc = t.closest('[data-up-vcat]');
+      if (vc) { activeVaultCat = vc.getAttribute('data-up-vcat'); renderVaultUI(); return; }
+
+      const vw = t.closest('[data-up-view]');
+      if (vw) { openViewer(vw.getAttribute('data-up-view')); return; }
+
+      const dd = t.closest('[data-up-del-doc]');
+      if (dd) {
+        await dbDelete(dd.getAttribute('data-up-del-doc'));
+        allVouchers = await dbGetAll();
+        renderVaultUI(); toastU('已刪除該張憑證'); return;
+      }
+
+      const wxDay = t.closest('[data-up-wxday]');
       if (wxDay) {
-        activeWxDayIdx = parseInt(wxDay.getAttribute('data-up2-wxday'), 10) || 0;
+        activeWxDayIdx = parseInt(wxDay.getAttribute('data-up-wxday'), 10) || 0;
         const city = getActiveCityInfo();
         if (weatherCache[city.key]) renderWeatherBox(city, weatherCache[city.key].data);
         return;
       }
-      if (t.closest('#up2-wx-reload')) {
-        toast2('🌤️ 正在更新即時天氣...');
-        loadWeather(true);
-        return;
-      }
-      if (t.closest('#up2-btn-switch-rain')) {
+      if (t.closest('#up-wx-reload')) { toastU('🌤️ 正在重新載入天氣...'); loadWeather(true); return; }
+      if (t.closest('#up-btn-rain')) {
         document.getElementById('btn-rainy')?.click();
         setTimeout(() => {
-          const city = getActiveCityInfo();
-          if (weatherCache[city.key]) renderWeatherBox(city, weatherCache[city.key].data);
+          const c = getActiveCityInfo();
+          if (weatherCache[c.key]) renderWeatherBox(c, weatherCache[c.key].data);
         }, 60);
         return;
       }
       if (t.closest('#btn-sunny') || t.closest('#btn-rainy')) {
         setTimeout(() => {
-          const city = getActiveCityInfo();
-          if (weatherCache[city.key]) renderWeatherBox(city, weatherCache[city.key].data);
+          const c = getActiveCityInfo();
+          if (weatherCache[c.key]) renderWeatherBox(c, weatherCache[c.key].data);
         }, 60);
       }
 
-      // 日語卡點擊事件
-      if (t.closest('#up2-gen-btn')) {
-        generateCustomCard(document.getElementById('up2-gen-input')?.value);
-        return;
-      }
-      const presetChip = t.closest('[data-up2-preset]');
-      if (presetChip) {
-        const txt = presetChip.getAttribute('data-up2-preset');
-        const inp = document.getElementById('up2-gen-input');
+      if (t.closest('#up-gen-btn')) { generateCustomCard(document.getElementById('up-gen-input')?.value); return; }
+      const pre = t.closest('[data-up-preset]');
+      if (pre) {
+        const txt = pre.getAttribute('data-up-preset');
+        const inp = document.getElementById('up-gen-input');
         if (inp) inp.value = txt;
-        generateCustomCard(txt);
+        generateCustomCard(txt); return;
+      }
+      const um = t.closest('[data-up-mega]');
+      if (um) {
+        const c = findUpCard(um.getAttribute('data-up-mega'));
+        if (c) {
+          upMegaText = c.jp;
+          document.getElementById('mega-jp').textContent = c.jp;
+          document.getElementById('mega-romaji').textContent = c.romaji || '';
+          document.getElementById('mega-zh').textContent = c.zh || '';
+          document.getElementById('mega-modal')?.classList.remove('dark', 'hidden');
+        }
         return;
       }
-      const uMega = t.closest('[data-up2-mega]');
-      if (uMega) {
-        const c = findUp2Card(uMega.getAttribute('data-up2-mega'));
-        if (c) openUp2MegaModal(c);
-        return;
-      }
-      const uSpeak = t.closest('[data-up2-speak]');
-      if (uSpeak) {
-        const c = findUp2Card(uSpeak.getAttribute('data-up2-speak'));
-        if (c) speakJP2(c.jp);
-        return;
-      }
-      const uCopy = t.closest('[data-up2-copy]');
-      if (uCopy) {
-        const c = findUp2Card(uCopy.getAttribute('data-up2-copy'));
-        if (c) copy2(c.jp, '📋 已複製日文內容！');
-        return;
-      }
-      const uDel = t.closest('[data-up2-del-card]');
-      if (uDel) {
-        const id = uDel.getAttribute('data-up2-del-card');
-        customCards = customCards.filter(c => c.id !== id);
-        saveCustomCards();
-        renderCustomCardsList();
-        toast2('已刪除自訂日語卡');
-        return;
+      const us = t.closest('[data-up-speak]');
+      if (us) { const c = findUpCard(us.getAttribute('data-up-speak')); if (c) speakU(c.jp); return; }
+      const uc = t.closest('[data-up-copy]');
+      if (uc) { const c = findUpCard(uc.getAttribute('data-up-copy')); if (c) copyU(c.jp, '📋 已複製日文內容！'); return; }
+      const ud = t.closest('[data-up-del-card]');
+      if (ud) {
+        customCards = customCards.filter(c => c.id !== ud.getAttribute('data-up-del-card'));
+        saveCustomCards(); renderCustomCardsList(); toastU('已刪除自訂日語卡'); return;
       }
     });
 
-    document.getElementById('up2-gen-input')?.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        generateCustomCard(e.target.value);
-      }
+    document.getElementById('up-gen-input')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); generateCustomCard(e.target.value); }
+    });
+    document.getElementById('up-vault-file')?.addEventListener('change', async (e) => {
+      const f = e.target.files && e.target.files[0];
+      const ti = document.getElementById('up-vault-title');
+      const cs = document.getElementById('up-vault-cat');
+      await handleVaultUpload(f, { title: ti?.value, cat: cs?.value });
+      if (ti) ti.value = ''; e.target.value = '';
+    });
+    document.getElementById('up-stop-vault-file')?.addEventListener('change', async (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (!activeStopVault) return;
+      await handleVaultUpload(f, { title: activeStopVault.stopTitle, cat: 'ticket', stopId: activeStopVault.stopId });
+      e.target.value = '';
+    });
+    document.getElementById('up-stop-vault-close')?.addEventListener('click', () => {
+      document.getElementById('up-stop-vault-modal').classList.add('hidden'); activeStopVault = null;
+    });
+    document.getElementById('up-viewer-close')?.addEventListener('click', () => document.getElementById('up-viewer').classList.add('hidden'));
+    document.getElementById('up-viewer-bg')?.addEventListener('click', () => {
+      viewerDark = !viewerDark; document.getElementById('up-viewer').classList.toggle('dark', viewerDark);
+    });
+    document.getElementById('up-viewer-zoom')?.addEventListener('click', () => {
+      viewerZoomed = !viewerZoomed;
+      document.getElementById('up-viewer-stage').classList.toggle('zoomed', viewerZoomed);
+      document.getElementById('up-viewer-zoom').textContent = viewerZoomed ? '🔍 還原' : '🔍 放大';
     });
 
     const hdrTitle = document.getElementById('hdr-title');
     if (hdrTitle) {
       new MutationObserver(() => {
-        const city = getActiveCityInfo();
-        if (city.key !== lastCitySig) {
-          activeWxDayIdx = 0;
-          loadWeather(false);
-        }
+        const c = getActiveCityInfo();
+        if (c.key !== lastCitySig) { activeWxDayIdx = 0; loadWeather(false); }
       }).observe(hdrTitle, { childList: true, characterData: true, subtree: true });
     }
   }
 
-  function bootModule2() {
+  async function bootPack() {
     loadCustomCards();
     injectWeatherWidget();
+    injectVaultUI();
     injectCardGeneratorUI();
+    allVouchers = await dbGetAll();
+    renderVaultUI();
     renderCustomCardsList();
 
     const drvList = document.getElementById('driver-cards-list');
@@ -3984,18 +4404,21 @@
       replaceTitanDefaultCards();
     }
 
-    bindMobileTouchDrag();
-    bindModule2Events();
+    const listEl = document.getElementById('timeline-list');
+    if (listEl) {
+      timelineObserver = new MutationObserver(() => enhanceTimeline());
+      enhanceTimeline();
+    }
+
+    bindUnifiedDrag();
+    bindAllEvents();
     loadWeather(false);
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => setTimeout(bootModule2, 40));
-  } else {
-    setTimeout(bootModule2, 40);
-  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(bootPack, 30));
+  else setTimeout(bootPack, 30);
 })();
 </script>
-<!-- ===== END UPGRADE MODULE 2 ===== -->
+<!-- ===== END UPGRADE PACK v2 ===== -->
 </body>
 </html>
