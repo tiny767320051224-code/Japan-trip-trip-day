@@ -4956,5 +4956,439 @@
 })();
 </script>
 <!-- ===== END LIVE CLOUD SYNC MODULE ===== -->
+  <!-- ===== MULTI-TRIP VAULT MODULE (多行程獨立存檔庫：方案一 / 方案二 / 多旅行互不覆蓋) ===== -->
+<style>
+  .mt-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: var(--white); border: 1px solid var(--indigo-200);
+    border-radius: 14px; padding: 9px 12px;
+    box-shadow: var(--shadow-sm); width: 100%; text-align: left;
+    transition: transform 0.12s ease, border-color 0.15s ease;
+  }
+  .mt-bar:active { transform: scale(0.985); }
+  .mt-bar-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+  .mt-bar-ico {
+    width: 30px; height: 30px; border-radius: 10px; flex-shrink: 0;
+    background: var(--indigo-50); color: var(--indigo-700);
+    display: flex; align-items: center; justify-content: center; font-size: 15px;
+  }
+  .mt-bar-meta { min-width: 0; flex: 1; }
+  .mt-bar-kicker { font-size: 10px; font-weight: 800; color: var(--indigo-600); }
+  .mt-bar-name {
+    font-size: 13px; font-weight: 900; color: var(--navy-900);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .mt-bar-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+
+  .mt-list { display: flex; flex-direction: column; gap: 9px; }
+  .mt-card {
+    background: var(--slate-50); border: 1px solid var(--slate-200);
+    border-radius: 15px; padding: 11px 12px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .mt-card.active {
+    background: var(--indigo-50); border: 2px solid var(--indigo-600);
+  }
+  .mt-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  .mt-card-title { font-size: 13px; font-weight: 900; color: var(--navy-900); line-height: 1.3; }
+  .mt-card-sub { font-size: 10px; color: var(--slate-500); font-weight: 700; margin-top: 2px; }
+  .mt-card-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+  .mt-rename-row { display: flex; gap: 6px; }
+  .mt-new-box {
+    background: var(--slate-50); border: 1px solid var(--slate-200);
+    border-radius: 15px; padding: 12px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .mt-new-title { font-size: 12px; font-weight: 900; color: var(--navy-900); }
+</style>
+
+<script>
+(function () {
+  'use strict';
+
+  const BASE_STATE_KEY = 'japan_trip_trip_day_v1';
+  const ORDER_KEY = 'jttd_stop_order_v1';
+  const LIVE_CFG_KEY = 'jttd_live_sync_cfg_v1';
+  const VAULT_KEY = 'jttd_trips_vault_v1';
+
+  const CITY_LABELS = {
+    fukuoka: '🚃 福岡・北九州 (8天)',
+    tokyo: '🗼 東京・關東 (5天)',
+    kansai: '🏯 大阪・京都 (5天)',
+    hokkaido: '❄️ 北海道・札幌 (5天)'
+  };
+
+  let vault = { activeId: '', trips: [] };
+  let renamingId = null;
+  let confirmDelId = null;
+
+  function escM(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&').replace(/</g, '<')
+      .replace(/>/g, '>').replace(/"/g, '"');
+  }
+
+  let mtToastT = null;
+  function toastM(msg, isWarn) {
+    const el = document.getElementById('toast');
+    if (!el) return;
+    document.getElementById('toast-ico').textContent = isWarn ? '⚠️' : '✅';
+    document.getElementById('toast-msg').textContent = msg;
+    el.classList.add('show');
+    clearTimeout(mtToastT);
+    mtToastT = setTimeout(() => el.classList.remove('show'), 2600);
+  }
+
+  function safeParse(raw, fallback) {
+    try { return raw ? JSON.parse(raw) : fallback; }
+    catch (e) { return fallback; }
+  }
+
+  function readLiveSnapshot() {
+    const baseState = safeParse(localStorage.getItem(BASE_STATE_KEY), {});
+    const stopOrder = safeParse(localStorage.getItem(ORDER_KEY), {});
+    const liveCfg = safeParse(localStorage.getItem(LIVE_CFG_KEY), { url: '', room: '', enabled: false });
+    const cityTitle = (baseState.cityId === 'custom' && baseState.customCity && baseState.customCity.title)
+      ? baseState.customCity.title
+      : (CITY_LABELS[baseState.cityId] || CITY_LABELS.fukuoka);
+    return { baseState, stopOrder, liveCfg, cityTitle };
+  }
+
+  function loadVault() {
+    const raw = safeParse(localStorage.getItem(VAULT_KEY), null);
+    if (raw && Array.isArray(raw.trips) && raw.trips.length) {
+      vault = raw;
+      if (!vault.trips.some(t => t.id === vault.activeId)) {
+        vault.activeId = vault.trips[0].id;
+      }
+    } else {
+      // 首次啟用：自動將現有行程存為第一個獨立存檔
+      const snap = readLiveSnapshot();
+      const firstId = 'trip_' + Date.now();
+      const initName = snap.baseState.cityId === 'custom' && snap.baseState.customCity?.title
+        ? snap.baseState.customCity.title
+        : '方案一：我的日本行程';
+      vault = {
+        activeId: firstId,
+        trips: [{
+          id: firstId,
+          name: initName,
+          cityTitle: snap.cityTitle,
+          updatedAt: Date.now(),
+          baseState: snap.baseState,
+          stopOrder: snap.stopOrder,
+          liveCfg: snap.liveCfg
+        }]
+      };
+      saveVault();
+    }
+  }
+
+  function saveVault() {
+    try { localStorage.setItem(VAULT_KEY, JSON.stringify(vault)); }
+    catch (e) { toastM('本機儲存空間已滿，建議刪除用唔著嘅舊方案', true); }
+  }
+
+  function snapshotActiveTrip() {
+    const cur = vault.trips.find(t => t.id === vault.activeId);
+    if (!cur) return;
+    const snap = readLiveSnapshot();
+    cur.baseState = snap.baseState;
+    cur.stopOrder = snap.stopOrder;
+    cur.liveCfg = snap.liveCfg;
+    cur.cityTitle = snap.cityTitle;
+    cur.updatedAt = Date.now();
+    saveVault();
+  }
+
+  function activateTripAndReload(trip) {
+    if (!trip) return;
+    vault.activeId = trip.id;
+    saveVault();
+    try {
+      localStorage.setItem(BASE_STATE_KEY, JSON.stringify(trip.baseState || {}));
+      localStorage.setItem(ORDER_KEY, JSON.stringify(trip.stopOrder || {}));
+      localStorage.setItem(LIVE_CFG_KEY, JSON.stringify(trip.liveCfg || { url: '', room: '', enabled: false }));
+    } catch (e) {}
+    // 立即重載，令行程、拖曳次序與雲端同步全部乾淨切換至新旅程
+    window.location.reload();
+  }
+
+  function fmtDate(ts) {
+    if (!ts) return '';
+    const d = new Date(ts);
+    return (d.getMonth() + 1) + '/' + d.getDate() + ' ' +
+      String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  }
+
+  // ---------- UI 注入 ----------
+  function injectTripUI() {
+    const main = document.querySelector('.app-main');
+    if (main && !document.getElementById('mt-switcher-bar')) {
+      const bar = document.createElement('button');
+      bar.id = 'mt-switcher-bar';
+      bar.type = 'button';
+      bar.className = 'mt-bar';
+      bar.innerHTML =
+        '<div class="mt-bar-left">' +
+          '<div class="mt-bar-ico">🗂️</div>' +
+          '<div class="mt-bar-meta">' +
+            '<div class="mt-bar-kicker">目前檢視旅程（獨立存檔・互不覆蓋）</div>' +
+            '<div id="mt-bar-name" class="mt-bar-name">載入中...</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="mt-bar-right">' +
+          '<span id="mt-bar-count" class="badge badge-indigo">1 個旅程</span>' +
+          '<span style="font-size:12px;font-weight:900;color:var(--indigo-600);">切換 ▾</span>' +
+        '</div>';
+      main.insertBefore(bar, main.firstChild);
+    }
+
+    const shell = document.querySelector('.app-shell');
+    if (shell && !document.getElementById('mt-modal')) {
+      const modal = document.createElement('div');
+      modal.id = 'mt-modal';
+      modal.className = 'modal-backdrop hidden';
+      modal.style.zIndex = '92';
+      modal.innerHTML =
+        '<div class="modal-box no-scrollbar">' +
+          '<div class="modal-head">' +
+            '<div>' +
+              '<h3 class="modal-title">🗂️ 我的旅程存檔庫</h3>' +
+              '<div class="card-sub">同時保存多個旅行或方案一／方案二，切換時絕不覆蓋</div>' +
+            '</div>' +
+            '<button type="button" class="modal-close" id="mt-close">✕</button>' +
+          '</div>' +
+          '<div id="mt-trips-list" class="mt-list"></div>' +
+          '<div class="mt-new-box">' +
+            '<div class="mt-new-title">＋ 建立全新獨立旅程</div>' +
+            '<input id="mt-new-name" class="field-input" type="text" placeholder="旅程名稱（例：2027 東京賞櫻、福岡方案二）">' +
+            '<select id="mt-new-city" class="field-select">' +
+              '<option value="fukuoka">🚃 福岡・北九州（預設範本）</option>' +
+              '<option value="tokyo">🗼 東京・關東（預設範本）</option>' +
+              '<option value="kansai">🏯 大阪・京都（預設範本）</option>' +
+              '<option value="hokkaido">❄️ 北海道・札幌（預設範本）</option>' +
+            '</select>' +
+            '<button type="button" class="btn btn-primary btn-full btn-sm" id="mt-btn-create">✨ 建立並切換至新旅程</button>' +
+          '</div>' +
+        '</div>';
+      shell.appendChild(modal);
+    }
+  }
+
+  function renderBar() {
+    const cur = vault.trips.find(t => t.id === vault.activeId) || vault.trips[0];
+    const nameEl = document.getElementById('mt-bar-name');
+    const cntEl = document.getElementById('mt-bar-count');
+    if (nameEl && cur) nameEl.textContent = cur.name;
+    if (cntEl) cntEl.textContent = vault.trips.length + ' 個旅程';
+  }
+
+  function renderModalList() {
+    const listEl = document.getElementById('mt-trips-list');
+    if (!listEl) return;
+    listEl.innerHTML = vault.trips.map(t => {
+      const isAct = t.id === vault.activeId;
+      const hasCloud = t.liveCfg && t.liveCfg.enabled && t.liveCfg.room;
+      const isRenaming = renamingId === t.id;
+      const isConfirmDel = confirmDelId === t.id;
+
+      const renameHtml = isRenaming
+        ? '<div class="mt-rename-row">' +
+            '<input class="field-input" id="mt-rename-input" type="text" value="' + escM(t.name) + '">' +
+            '<button type="button" class="btn btn-primary btn-sm" data-mt-save-rename="' + escM(t.id) + '">儲存</button>' +
+            '<button type="button" class="btn btn-soft btn-sm" data-mt-cancel-rename="1">取消</button>' +
+          '</div>'
+        : '';
+
+      return '<div class="mt-card ' + (isAct ? 'active' : '') + '">' +
+        '<div class="mt-card-top">' +
+          '<div style="min-width:0;flex:1;">' +
+            '<div class="mt-card-title">' + escM(t.name) + '</div>' +
+            '<div class="mt-card-sub">' + escM(t.cityTitle || '') + ' · 更新於 ' + fmtDate(t.updatedAt) + '</div>' +
+          '</div>' +
+          '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex-shrink:0;">' +
+            (isAct ? '<span class="badge badge-solid-navy">使用中</span>' : '') +
+            (hasCloud ? '<span class="badge badge-emerald">☁️ 房：' + escM(t.liveCfg.room) + '</span>' : '') +
+          '</div>' +
+        '</div>' +
+        renameHtml +
+        '<div class="mt-card-actions">' +
+          (!isAct ? '<button type="button" class="btn btn-primary btn-sm" data-mt-switch="' + escM(t.id) + '">📂 切換至此旅程</button>' : '') +
+          '<button type="button" class="btn btn-outline btn-sm" data-mt-dup="' + escM(t.id) + '">📄 複製成新方案</button>' +
+          '<button type="button" class="btn btn-soft btn-sm" data-mt-rename="' + escM(t.id) + '">✏️ 改名</button>' +
+          (vault.trips.length > 1
+            ? '<button type="button" class="btn btn-danger-soft btn-sm" data-mt-del="' + escM(t.id) + '">' + (isConfirmDel ? '⚠️ 再按確認刪除' : '🗑 刪除') + '</button>'
+            : '') +
+        '</div>' +
+      '</div>';
+    }).join('');
+  }
+
+  // ---------- 事件綁定 ----------
+  function bindEvents() {
+    document.addEventListener('click', (e) => {
+      const t = e.target;
+
+      // 打開旅程存檔庫
+      if (t.closest('#mt-switcher-bar')) {
+        snapshotActiveTrip();
+        renamingId = null;
+        confirmDelId = null;
+        renderBar();
+        renderModalList();
+        document.getElementById('mt-modal')?.classList.remove('hidden');
+        return;
+      }
+
+      if (t.closest('#mt-close')) {
+        document.getElementById('mt-modal')?.classList.add('hidden');
+        return;
+      }
+
+      // 切換旅程
+      const sw = t.closest('[data-mt-switch]');
+      if (sw) {
+        const target = vault.trips.find(x => x.id === sw.getAttribute('data-mt-switch'));
+        if (target) {
+          snapshotActiveTrip();
+          activateTripAndReload(target);
+        }
+        return;
+      }
+
+      // 複製現有旅程成「新方案」（自動隔離 Firebase 房間，免覆蓋原方案）
+      const dup = t.closest('[data-mt-dup]');
+      if (dup) {
+        snapshotActiveTrip();
+        const src = vault.trips.find(x => x.id === dup.getAttribute('data-mt-dup'));
+        if (!src) return;
+        const copyObj = JSON.parse(JSON.stringify(src));
+        copyObj.id = 'trip_' + Date.now();
+        copyObj.name = src.name + ' (方案副本)';
+        copyObj.updatedAt = Date.now();
+        copyObj.liveCfg = { url: (src.liveCfg && src.liveCfg.url) || '', room: '', enabled: false };
+        vault.trips.unshift(copyObj);
+        saveVault();
+        toastM('📄 已複製新方案，正在切換...');
+        setTimeout(() => activateTripAndReload(copyObj), 250);
+        return;
+      }
+
+      // 改名
+      const rn = t.closest('[data-mt-rename]');
+      if (rn) {
+        renamingId = rn.getAttribute('data-mt-rename');
+        confirmDelId = null;
+        renderModalList();
+        document.getElementById('mt-rename-input')?.focus();
+        return;
+      }
+      const srn = t.closest('[data-mt-save-rename]');
+      if (srn) {
+        const id = srn.getAttribute('data-mt-save-rename');
+        const val = (document.getElementById('mt-rename-input')?.value || '').trim();
+        if (!val) { toastM('名稱不能留空', true); return; }
+        const target = vault.trips.find(x => x.id === id);
+        if (target) target.name = val;
+        renamingId = null;
+        saveVault();
+        renderBar();
+        renderModalList();
+        toastM('✏️ 已更新旅程名稱');
+        return;
+      }
+      if (t.closest('[data-mt-cancel-rename]')) {
+        renamingId = null;
+        renderModalList();
+        return;
+      }
+
+      // 刪除（兩段確認，避免誤刪）
+      const dl = t.closest('[data-mt-del]');
+      if (dl) {
+        const id = dl.getAttribute('data-mt-del');
+        if (vault.trips.length <= 1) return;
+        if (confirmDelId !== id) {
+          confirmDelId = id;
+          renderModalList();
+          return;
+        }
+        const deletingActive = (id === vault.activeId);
+        vault.trips = vault.trips.filter(x => x.id !== id);
+        confirmDelId = null;
+        saveVault();
+        if (deletingActive) {
+          activateTripAndReload(vault.trips[0]);
+        } else {
+          renderBar();
+          renderModalList();
+          toastM('🗑 已刪除該旅程存檔');
+        }
+        return;
+      }
+
+      // 建立全新獨立旅程
+      if (t.closest('#mt-btn-create')) {
+        snapshotActiveTrip();
+        const nameInp = document.getElementById('mt-new-name');
+        const citySel = document.getElementById('mt-new-city');
+        const cityId = citySel ? citySel.value : 'fukuoka';
+        const name = (nameInp?.value || '').trim() || ('新旅程 ' + (vault.trips.length + 1));
+
+        // 保留匯率與 Firebase 資料庫網址方便之後連線，但清空房間避免覆蓋舊旅程
+        const curSnap = readLiveSnapshot();
+        const newTrip = {
+          id: 'trip_' + Date.now(),
+          name,
+          cityTitle: CITY_LABELS[cityId] || CITY_LABELS.fukuoka,
+          updatedAt: Date.now(),
+          baseState: {
+            cityId,
+            customCity: null,
+            activeTab: 'itinerary',
+            activeDayIdx: 0,
+            weatherMode: 'sunny',
+            foodCat: 'all',
+            foodSort: 'pref',
+            foodSearch: '',
+            checkedStops: {},
+            stopNotes: {},
+            customStops: {},
+            dayOrder: {},
+            favorites: [],
+            jpyRate: curSnap.baseState.jpyRate || 0.051,
+            memo: { hotel: '', flight: '', emergency: '' },
+            prefs: { group: 'couple', size: '2人', bias: 'balanced', tags: ['ramen', 'onsen'] }
+          },
+          stopOrder: {},
+          liveCfg: { url: (curSnap.liveCfg && curSnap.liveCfg.url) || '', room: '', enabled: false }
+        };
+
+        vault.trips.unshift(newTrip);
+        saveVault();
+        toastM('✨ 已建立「' + name + '」，正在切換...');
+        setTimeout(() => activateTripAndReload(newTrip), 250);
+      }
+    });
+
+    // 離開頁面或切去其他 App 前自動更新目前旅程快照
+    window.addEventListener('pagehide', snapshotActiveTrip);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') snapshotActiveTrip();
+    });
+  }
+
+  function bootVault() {
+    loadVault();
+    injectTripUI();
+    renderBar();
+    bindEvents();
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(bootVault, 110));
+  else setTimeout(bootVault, 110);
+})();
+</script>
+<!-- ===== END MULTI-TRIP VAULT MODULE ===== -->
 </body>
 </html>
