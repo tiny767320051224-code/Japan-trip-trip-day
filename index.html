@@ -5413,5 +5413,1635 @@
 })();
 </script>
 <!-- ===== END MULTI-TRIP VAULT MODULE ===== -->
+  <!-- ===== SUPER PACK v3: 自訂餐廳自動定位 + 雙幣記帳拆數結算 (自動接入 Firebase 同步) ===== -->
+<style>
+  /* 隱藏原版寫死分類列與舊版 v1 美食控制列 */
+  #food-cat-pills, #fe-top-controls, #fe-empty-state { display: none !important; }
+
+  /* 頂部雙幣記帳快速條 */
+  .sp3-ledger-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+    color: #fff; border: 1px solid #334155;
+    border-radius: 14px; padding: 10px 12px; width: 100%; text-align: left;
+    box-shadow: 0 3px 10px rgba(15, 23, 42, 0.14);
+    transition: transform 0.12s ease;
+  }
+  .sp3-ledger-bar:active { transform: scale(0.985); }
+  .sp3-lb-left { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1; }
+  .sp3-lb-ico {
+    width: 32px; height: 32px; border-radius: 10px; flex-shrink: 0;
+    background: rgba(255,255,255,0.12); display: flex; align-items: center; justify-content: center; font-size: 16px;
+  }
+  .sp3-lb-kicker { font-size: 10px; font-weight: 700; color: #94a3b8; }
+  .sp3-lb-val { font-size: 12px; font-weight: 900; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+  .sp3-lb-pill {
+    flex-shrink: 0; font-size: 11px; font-weight: 900; padding: 5px 10px;
+    border-radius: 999px; background: #4f46e5; color: #fff;
+  }
+
+  /* 美食分類與工具列 */
+  .sp3-food-ctrl { display: flex; flex-direction: column; gap: 8px; margin-bottom: 4px; }
+  .sp3-food-toprow { display: flex; align-items: center; gap: 6px; }
+  .sp3-cat-scroll { display: flex; gap: 6px; overflow-x: auto; flex: 1; padding-bottom: 2px; }
+  .sp3-chip {
+    flex-shrink: 0; padding: 6px 11px; border-radius: 999px; font-size: 11px; font-weight: 800;
+    background: var(--slate-100, #f1f5f9); color: var(--slate-700, #334155);
+    border: 1px solid var(--slate-200, #e2e8f0);
+    display: inline-flex; align-items: center; gap: 5px;
+  }
+  .sp3-chip-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .sp3-action-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+  .sp3-res-scroll { display: flex; gap: 5px; overflow-x: auto; flex: 1; padding-bottom: 2px; }
+  .sp3-res-chip {
+    flex-shrink: 0; padding: 4px 9px; border-radius: 999px; font-size: 10px; font-weight: 800;
+    background: var(--slate-50, #f8fafc); color: var(--slate-600, #475569);
+    border: 1px solid var(--slate-200, #e2e8f0);
+  }
+  .sp3-res-chip.active { background: var(--navy-900, #0f172a); color: #fff; border-color: var(--navy-900, #0f172a); }
+
+  /* 餐廳卡預約標籤與底部工具列 */
+  .sp3-cat-wrap, .sp3-res-wrap { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+  .sp3-res-must { background: #fef2f2; color: #dc2626; border: 1px solid #fecaca; }
+  .sp3-res-rec { background: #fef3c7; color: #92400e; border: 1px solid #fde68a; }
+  .sp3-res-none { background: #ecfdf5; color: #059669; border: 1px solid #a7f3d0; }
+  .sp3-res-booked { background: #0d9488; color: #fff; border: 1px solid #0d9488; }
+  .sp3-card-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
+    padding-top: 8px; margin-top: 6px; border-top: 1px dashed var(--slate-200, #e2e8f0);
+  }
+  .sp3-mini-btn {
+    display: inline-flex; align-items: center; gap: 4px; padding: 5px 9px; border-radius: 9px;
+    font-size: 11px; font-weight: 800; background: var(--slate-100, #f1f5f9);
+    color: var(--slate-700, #334155); border: 1px solid var(--slate-200, #e2e8f0); text-decoration: none;
+  }
+  .sp3-mini-btn.nav { background: #eff6ff; color: #2563eb; border-color: #bfdbfe; }
+  .sp3-mini-btn.del { background: #fef2f2; color: #dc2626; border-color: #fecaca; }
+
+  /* 自訂餐廳搜尋候選列表 */
+  .sp3-geo-list { display: flex; flex-direction: column; gap: 6px; max-height: 185px; overflow-y: auto; }
+  .sp3-geo-item {
+    text-align: left; width: 100%; padding: 8px 10px; border-radius: 11px;
+    background: #f8fafc; border: 1px solid #cbd5e1;
+  }
+  .sp3-geo-item:active { background: #eef2ff; border-color: #4f46e5; }
+  .sp3-geo-name { font-size: 12px; font-weight: 900; color: #0f172a; }
+  .sp3-geo-addr { font-size: 10px; color: #64748b; margin-top: 2px; line-height: 1.35; }
+  .sp3-pick-list { display: flex; flex-direction: column; gap: 6px; max-height: 45vh; overflow-y: auto; }
+  .sp3-pick-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 8px 10px; border-radius: 11px; text-align: left; width: 100%;
+    background: #f8fafc; border: 1px solid #e2e8f0;
+  }
+  .sp3-pick-row.selected { background: #eef2ff; border-color: #4f46e5; }
+  .sp3-pick-box {
+    width: 19px; height: 19px; border-radius: 6px; flex-shrink: 0;
+    border: 2px solid #4f46e5; background: #fff; color: transparent;
+    display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 900;
+  }
+  .sp3-pick-row.selected .sp3-pick-box { background: #4f46e5; color: #fff; }
+
+  /* 調色盤 */
+  .sp3-cat-item {
+    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 13px;
+    padding: 9px; display: flex; flex-direction: column; gap: 7px;
+  }
+  .sp3-color-btn {
+    width: 26px; height: 26px; border-radius: 50%; flex-shrink: 0;
+    border: 3px solid #fff; box-shadow: 0 0 0 1px #cbd5e1;
+  }
+  .sp3-palette { display: flex; gap: 7px; flex-wrap: wrap; }
+  .sp3-col-opt {
+    width: 23px; height: 23px; border-radius: 50%;
+    border: 2px solid #fff; box-shadow: 0 0 0 1px #cbd5e1;
+  }
+  .sp3-col-opt.active { box-shadow: 0 0 0 2px #0f172a; transform: scale(1.12); }
+
+  /* 雙幣記帳與結算面板 */
+  .sp3-settle-hero {
+    background: linear-gradient(135deg, #4f46e5 0%, #2563eb 100%);
+    color: #fff; border-radius: 16px; padding: 13px 14px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .sp3-settle-hero.clear { background: linear-gradient(135deg, #059669 0%, #0d9488 100%); }
+  .sp3-settle-amt { font-size: 20px; font-weight: 900; line-height: 1.2; }
+  .sp3-settle-sub { font-size: 12px; font-weight: 700; opacity: 0.92; }
+  .sp3-tabs {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px;
+    background: #f1f5f9; padding: 4px; border-radius: 12px;
+  }
+  .sp3-tab-btn {
+    padding: 7px 4px; border-radius: 9px; font-size: 11px; font-weight: 800;
+    color: #475569; background: transparent;
+  }
+  .sp3-tab-btn.active { background: #fff; color: #0f172a; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+  .sp3-seg {
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px;
+  }
+  .sp3-seg-btn {
+    padding: 8px 6px; border-radius: 11px; font-size: 11px; font-weight: 800;
+    background: #f8fafc; color: #475569; border: 1px solid #cbd5e1;
+  }
+  .sp3-seg-btn.active { background: #eef2ff; color: #4338ca; border: 2px solid #4f46e5; }
+  .sp3-stat-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px; }
+  .sp3-stat-card {
+    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 9px 10px;
+  }
+  .sp3-stat-lbl { font-size: 10px; font-weight: 800; color: #64748b; }
+  .sp3-stat-v1 { font-size: 14px; font-weight: 900; color: #0f172a; margin-top: 2px; }
+  .sp3-stat-v2 { font-size: 10px; font-weight: 700; color: #4f46e5; }
+  .sp3-tx-list { display: flex; flex-direction: column; gap: 7px; max-height: 44vh; overflow-y: auto; }
+  .sp3-tx-item {
+    background: #fff; border: 1px solid #e2e8f0; border-radius: 13px; padding: 9px 11px;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .sp3-tx-item.settle { background: #ecfdf5; border-color: #a7f3d0; }
+  .sp3-tx-item.pool { background: #fffbeb; border-color: #fde68a; }
+  .sp3-pool-box {
+    background: #fffbeb; border: 1px solid #fde68a; border-radius: 13px; padding: 10px;
+    display: flex; flex-direction: column; gap: 7px;
+  }
+</style>
+
+<script>
+(function () {
+  'use strict';
+
+  const DATA_KEY = 'jttd_super_v3_data';
+  const LIVE_CFG_KEY = 'jttd_live_sync_cfg_v1';
+  const CLIENT_ID_KEY = 'jttd_live_client_id_v1';
+  const BASE_STATE_KEY = 'japan_trip_trip_day_v1';
+
+  const PALETTE = ['#9333ea', '#ea580c', '#059669', '#2563eb', '#e11d48', '#d97706', '#0d9488', '#4f46e5'];
+  const DEFAULT_CATS = [
+    { id: 'video', name: '影片平替', color: '#9333ea' },
+    { id: 'famous', name: '博多熱門名店', color: '#ea580c' },
+    { id: 'yufuin', name: '由布院名物', color: '#059669' },
+    { id: 'tabelog', name: 'Tabelog高分', color: '#2563eb' }
+  ];
+  const RES_ORDER = ['must', 'rec', 'none', 'booked'];
+  const RES_META = {
+    must: { label: '🔴 一定要預約', cls: 'sp3-res-must' },
+    rec: { label: '🟠 推介預約', cls: 'sp3-res-rec' },
+    none: { label: '🟢 唔使預約', cls: 'sp3-res-none' },
+    booked: { label: '✅ 已預約', cls: 'sp3-res-booked' }
+  };
+
+  function defaultData() {
+    return {
+      updatedAt: 0,
+      food: {
+        categories: JSON.parse(JSON.stringify(DEFAULT_CATS)),
+        catMap: {},
+        resMap: {},
+        customList: [] // { id, name, addr, lat, lng, cats:[], res:'none', pay:'', note:'', cityKey:'' }
+      },
+      ledger: {
+        nameA: 'A 同學',
+        nameB: 'B 同學',
+        rate: 0.051, // 1 JPY = 0.051 HKD (100 JPY = 5.1 HKD)
+        txs: [] // { id, ts, type:'expense'|'settle'|'pool_in'|'pool_out', title, currency:'JPY'|'HKD', amount, payer:'A'|'B'|'POOL', splitMode:'aa'|'forOther'|'self'|'custom', shareA, shareB }
+      }
+    };
+  }
+
+  let store = defaultData();
+  let activeCat = 'all';
+  let activeRes = 'all';
+  let foodObserver = null;
+  let knownByCity = {};
+  let foodModalMode = 'manage'; // 'manage' | 'add' | 'batch' | 'single'
+  let batchCatId = null;
+  let batchSearch = '';
+  let singleFood = null;
+  let newCatColor = '#e11d48';
+
+  // 新增餐廳表單暫存
+  let addDraft = { name: '', addr: '', lat: null, lng: null, cats: [], res: 'none', pay: '', note: '', geoResults: [], searching: false, geoMsg: '' };
+
+  // 記帳彈窗狀態
+  let ledgerTab = 'add'; // 'add' | 'settle' | 'list'
+  let editNamesOpen = false;
+  let poolOpen = false;
+  let expDraft = { currency: 'JPY', payer: 'A', splitMode: 'aa', title: '', amount: '', shareA: '', shareB: '' };
+  let setDraft = { currency: 'JPY', from: 'B', amount: '', note: '' };
+
+  // Firebase 額外通道同步狀態
+  let syncClientId = '';
+  let syncLastRoomKey = '';
+  let syncTimer = null;
+  let syncPushTimer = null;
+  let syncPushing = false;
+  let syncPulling = false;
+  let lastCloudStatus = '';
+
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&').replace(/</g, '<')
+      .replace(/>/g, '>').replace(/"/g, '"');
+  }
+
+  let toastT = null;
+  function toast(msg, warn) {
+    const el = document.getElementById('toast');
+    if (!el) return;
+    const ico = document.getElementById('toast-ico');
+    const txt = document.getElementById('toast-msg') || document.getElementById('toast-message');
+    if (ico) ico.textContent = warn ? '⚠️' : '✅';
+    if (txt) txt.textContent = msg;
+    el.classList.add('show');
+    el.classList.remove('opacity-0');
+    clearTimeout(toastT);
+    toastT = setTimeout(() => { el.classList.remove('show'); }, 2500);
+  }
+
+  function getClientId() {
+    if (syncClientId) return syncClientId;
+    try { syncClientId = localStorage.getItem(CLIENT_ID_KEY) || ('sp3_' + Date.now().toString(36)); }
+    catch (e) { syncClientId = 'sp3_' + Math.random().toString(36).slice(2, 8); }
+    return syncClientId;
+  }
+
+  function getCityKey() {
+    const t = (document.getElementById('hdr-title')?.textContent || '').trim();
+    return t || 'default';
+  }
+
+  function getCityShortName() {
+    try {
+      const b = JSON.parse(localStorage.getItem(BASE_STATE_KEY) || '{}');
+      if (b.cityId === 'tokyo') return '東京';
+      if (b.cityId === 'kansai') return '大阪';
+      if (b.cityId === 'hokkaido') return '札幌';
+      if (b.cityId === 'custom' && b.customCity?.title) return b.customCity.title.split(' ')[0];
+    } catch (e) {}
+    return '福岡';
+  }
+
+  function loadStore() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(DATA_KEY) || 'null');
+      const def = defaultData();
+      if (raw && typeof raw === 'object') {
+        store.updatedAt = Number(raw.updatedAt) || 0;
+        if (raw.food) {
+          store.food.categories = (Array.isArray(raw.food.categories) && raw.food.categories.length) ? raw.food.categories : def.food.categories;
+          store.food.catMap = raw.food.catMap || {};
+          store.food.resMap = raw.food.resMap || {};
+          store.food.customList = Array.isArray(raw.food.customList) ? raw.food.customList : [];
+        }
+        if (raw.ledger) {
+          store.ledger.nameA = raw.ledger.nameA || 'A 同學';
+          store.ledger.nameB = raw.ledger.nameB || 'B 同學';
+          store.ledger.rate = Number(raw.ledger.rate) > 0 ? Number(raw.ledger.rate) : 0.051;
+          store.ledger.txs = Array.isArray(raw.ledger.txs) ? raw.ledger.txs : [];
+        }
+      } else {
+        // 自動繼承舊版 FOOD ENHANCER 設定（如有）
+        const oldFood = JSON.parse(localStorage.getItem('jttd_food_meta_v1') || 'null');
+        if (oldFood && Array.isArray(oldFood.categories) && oldFood.categories.length) {
+          store.food.categories = oldFood.categories;
+          store.food.catMap = oldFood.catMap || {};
+          store.food.resMap = oldFood.resMap || {};
+        }
+      }
+    } catch (e) { store = defaultData(); }
+  }
+
+  function saveStore(fromRemote) {
+    if (!fromRemote) store.updatedAt = Date.now();
+    try { localStorage.setItem(DATA_KEY, JSON.stringify(store)); } catch (e) {}
+    updateLedgerBar();
+    if (!fromRemote) scheduleCloudPush();
+  }
+
+  // ==================== Firebase 自動同步通道 (/rooms/<room>__extras.json) ====================
+  function readLiveCfg() {
+    try {
+      const c = JSON.parse(localStorage.getItem(LIVE_CFG_KEY) || '{}');
+      if (c && c.enabled && c.url && c.room) return c;
+    } catch (e) {}
+    return null;
+  }
+
+  function getExtrasEndpoint(cfg, sub) {
+    const base = cfg.url.replace(/\/+$/, '') + '/rooms/' + encodeURIComponent(cfg.room + '__extras');
+    return sub ? (base + '/' + sub + '.json') : (base + '.json');
+  }
+
+  async function pushExtrasCloud() {
+    const cfg = readLiveCfg();
+    if (!cfg || syncPushing) return;
+    syncPushing = true;
+    try {
+      const payload = { updatedAt: store.updatedAt || Date.now(), clientId: getClientId(), food: store.food, ledger: store.ledger };
+      const bodyStr = JSON.stringify(payload);
+      const res = await fetch(getExtrasEndpoint(cfg) + '?_t=' + Date.now(), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: bodyStr,
+        cache: 'no-store',
+        keepalive: new Blob([bodyStr]).size < 55000
+      });
+      if (res.ok) lastCloudStatus = '☁️ 餐廳與記帳已雲端同步';
+    } catch (e) {
+      lastCloudStatus = '⚠️ 暫未同步（本機已保存）';
+    } finally {
+      syncPushing = false;
+      updateCloudStatusNote();
+    }
+  }
+
+  function scheduleCloudPush() {
+    if (!readLiveCfg()) return;
+    clearTimeout(syncPushTimer);
+    syncPushTimer = setTimeout(pushExtrasCloud, 150);
+  }
+
+  async function pullExtrasCloud(forceFull) {
+    const cfg = readLiveCfg();
+    if (!cfg || syncPulling || syncPushing) return;
+    const roomKey = cfg.url + '|' + cfg.room;
+    const roomChanged = roomKey !== syncLastRoomKey;
+    syncLastRoomKey = roomKey;
+
+    syncPulling = true;
+    try {
+      if (!forceFull && !roomChanged) {
+        const tsRes = await fetch(getExtrasEndpoint(cfg, 'updatedAt') + '?_t=' + Date.now(), { cache: 'no-store' });
+        if (!tsRes.ok) return;
+        const remoteTs = await tsRes.json();
+        if (typeof remoteTs !== 'number' || remoteTs <= store.updatedAt) return;
+      }
+
+      const res = await fetch(getExtrasEndpoint(cfg) + '?_t=' + Date.now(), { cache: 'no-store' });
+      if (!res.ok) return;
+      const remote = await res.json();
+      if (remote && remote.updatedAt) {
+        if (remote.clientId === getClientId() && !roomChanged) return;
+        if (remote.updatedAt > store.updatedAt || roomChanged) {
+          if (remote.food) {
+            store.food.categories = (Array.isArray(remote.food.categories) && remote.food.categories.length) ? remote.food.categories : store.food.categories;
+            store.food.catMap = remote.food.catMap || {};
+            store.food.resMap = remote.food.resMap || {};
+            store.food.customList = Array.isArray(remote.food.customList) ? remote.food.customList : [];
+          }
+          if (remote.ledger) {
+            store.ledger.nameA = remote.ledger.nameA || 'A 同學';
+            store.ledger.nameB = remote.ledger.nameB || 'B 同學';
+            store.ledger.rate = Number(remote.ledger.rate) > 0 ? Number(remote.ledger.rate) : 0.051;
+            store.ledger.txs = Array.isArray(remote.ledger.txs) ? remote.ledger.txs : [];
+          }
+          store.updatedAt = Number(remote.updatedAt) || Date.now();
+          saveStore(true);
+          enhanceFoodList();
+          if (!document.getElementById('sp3-ledger-modal')?.classList.contains('hidden')) renderLedgerModal();
+          lastCloudStatus = '☁️ 已同步旅伴最新餐廳與記帳';
+          updateCloudStatusNote();
+        }
+      } else if (store.updatedAt > 0) {
+        // 雲端尚無資料但本機有 -> 推送上去
+        pushExtrasCloud();
+      }
+    } catch (e) {
+    } finally {
+      syncPulling = false;
+    }
+  }
+
+  function updateCloudStatusNote() {
+    const el = document.getElementById('sp3-cloud-note');
+    if (el) el.textContent = readLiveCfg() ? (lastCloudStatus || '☁️ 已連接雲端即時同步') : '📱 本機儲存中（連上 Firebase 即自動雙向同步）';
+  }
+
+  // ==================== PART 1: 餐廳分類 + 自動定位新增餐廳 ====================
+  function getOrigCat(card) {
+    const m = (card.className || '').match(/\bcat-([a-z0-9_-]+)/i);
+    return m ? m[1] : '';
+  }
+
+  function getFoodCats(fid, origCat) {
+    const valid = new Set(store.food.categories.map(c => c.id));
+    if (Object.prototype.hasOwnProperty.call(store.food.catMap, fid)) {
+      return (store.food.catMap[fid] || []).filter(cid => valid.has(cid));
+    }
+    const cust = store.food.customList.find(x => x.id === fid);
+    if (cust && Array.isArray(cust.cats)) return cust.cats.filter(cid => valid.has(cid));
+    return valid.has(origCat) ? [origCat] : [];
+  }
+
+  function inferRes(q) {
+    const t = String(q || '');
+    if (/必須.*預約|強烈建議.*預約|強烈建議.*訂位|預約制/.test(t)) return 'must';
+    if (/建議.*預約|建議.*訂位|提前預約|預訂|整理券|號碼牌|排第一輪|開門前/.test(t)) return 'rec';
+    return 'none';
+  }
+
+  function getFoodRes(fid, qText) {
+    if (store.food.resMap[fid] && RES_META[store.food.resMap[fid]]) return store.food.resMap[fid];
+    const cust = store.food.customList.find(x => x.id === fid);
+    if (cust && cust.res && RES_META[cust.res]) return cust.res;
+    return inferRes(qText);
+  }
+
+  function buildMapUrl(name, addr, lat, lng) {
+    if (lat != null && lng != null && !isNaN(lat) && !isNaN(lng)) {
+      return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(name + ' ' + (addr || '')) + '¢er=' + lat + ',' + lng;
+    }
+    return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent((name || '') + ' ' + (addr || getCityShortName()));
+  }
+
+  function renderCustomFoodCard(item) {
+    const div = document.createElement('div');
+    div.className = 'food-card sp3-custom-card';
+    div.setAttribute('data-fly-food', item.id);
+    div.setAttribute('data-sp3-custom', '1');
+    const navUrl = buildMapUrl(item.name, item.addr, item.lat, item.lng);
+    const coordTag = (item.lat != null && item.lng != null)
+      ? '<span class="badge badge-emerald" style="font-size:10px;">📍 已自動定位</span>'
+      : '<span class="badge badge-slate" style="font-size:10px;">✨ 自訂餐廳</span>';
+
+    div.innerHTML =
+      '<div class="food-top">' +
+        '<div style="min-width:0;flex:1;">' +
+          '<div class="stop-tags" style="margin-bottom:4px;">' +
+            '<span class="badge badge-indigo">自訂</span>' +
+            coordTag +
+          '</div>' +
+          '<div class="food-name">' + esc(item.name) + '</div>' +
+          (item.addr ? '<div class="food-addr">📍 ' + esc(item.addr) + '</div>' : '') +
+        '</div>' +
+      '</div>' +
+      (item.pay ? '<div style="font-size:11px;font-weight:800;color:#475569;margin-top:4px;">💳 ' + esc(item.pay) + '</div>' : '') +
+      (item.note ? '<div class="food-queue-box" style="margin-top:5px;">📝 ' + esc(item.note) + '</div>' : '') +
+      '<div class="sp3-card-bar" data-stop-prop="1">' +
+        '<div style="display:flex;gap:5px;flex-wrap:wrap;">' +
+          '<a class="sp3-mini-btn nav" href="' + navUrl + '" target="_blank" rel="noopener">📍 Google 地圖</a>' +
+          '<button type="button" class="sp3-mini-btn" data-sp3-edit-single="' + esc(item.id) + '" data-sp3-name="' + esc(item.name) + '" data-sp3-orig="">🏷️ 改分類</button>' +
+        '</div>' +
+        '<button type="button" class="sp3-mini-btn del" data-sp3-del-food="' + esc(item.id) + '">🗑 刪除</button>' +
+      '</div>';
+    return div;
+  }
+
+  function enhanceFoodList() {
+    const listEl = document.getElementById('food-list') || document.getElementById('food-list-container');
+    if (!listEl) return;
+
+    // 確保原版分類處於「全部」狀態
+    const baseAll = document.querySelector('#food-cat-pills [data-food-cat="all"]');
+    if (baseAll && !baseAll.classList.contains('active-all')) {
+      baseAll.click();
+      return;
+    }
+
+    if (foodObserver) foodObserver.disconnect();
+    try {
+      // 1. 移除舊自訂卡再重新插入目前搜尋條件符合嘅自訂餐廳
+      listEl.querySelectorAll('.sp3-custom-card').forEach(n => n.remove());
+      const searchQ = (document.getElementById('food-search')?.value || '').trim().toLowerCase();
+      const cityKey = getCityKey();
+      if (!knownByCity[cityKey]) knownByCity[cityKey] = {};
+
+      store.food.customList.forEach(item => {
+        // 如果未指定 cityKey 或屬於目前城市，即顯示
+        if (item.cityKey && item.cityKey !== cityKey && item.cityKey !== 'all') return;
+        if (searchQ && !(item.name + ' ' + (item.addr || '') + ' ' + (item.note || '')).toLowerCase().includes(searchQ)) return;
+        const node = renderCustomFoodCard(item);
+        listEl.insertBefore(node, listEl.firstChild);
+      });
+
+      const cards = Array.from(listEl.querySelectorAll('.food-card'));
+      const catCounts = {};
+      store.food.categories.forEach(c => { catCounts[c.id] = 0; });
+      let favCount = 0;
+      let visibleCount = 0;
+
+      cards.forEach(card => {
+        const fid = card.getAttribute('data-fly-food');
+        if (!fid) return;
+        const isCustom = card.getAttribute('data-sp3-custom') === '1';
+        const origCat = isCustom ? '' : getOrigCat(card);
+        const name = card.querySelector('.food-name')?.textContent?.trim() || '';
+        const addr = card.querySelector('.food-addr')?.textContent?.trim() || '';
+        const queueText = card.querySelector('.food-queue-box')?.textContent?.trim() || '';
+        const isFav = !!card.querySelector('.icon-sq-btn.fav-on');
+
+        knownByCity[cityKey][fid] = { id: fid, name, addr, origCat, queueText, isCustom };
+
+        const assignedIds = getFoodCats(fid, origCat);
+        const assignedObjs = assignedIds.map(cid => store.food.categories.find(c => c.id === cid)).filter(Boolean);
+        assignedIds.forEach(cid => { catCounts[cid] = (catCounts[cid] || 0) + 1; });
+        if (isFav) favCount++;
+
+        const resKey = getFoodRes(fid, queueText);
+        const resInfo = RES_META[resKey];
+
+        card.style.borderLeftColor = assignedObjs.length ? assignedObjs[0].color : '#94a3b8';
+
+        const topTags = card.querySelector('.food-top .stop-tags');
+        if (topTags) {
+          let catWrap = topTags.querySelector('.sp3-cat-wrap');
+          if (!catWrap) {
+            const firstB = topTags.querySelector('.badge');
+            catWrap = document.createElement('span');
+            catWrap.className = 'sp3-cat-wrap';
+            if (firstB) firstB.replaceWith(catWrap);
+            else topTags.insertBefore(catWrap, topTags.firstChild);
+          }
+          catWrap.innerHTML = assignedObjs.length
+            ? assignedObjs.map(c => '<span class="badge" style="background:' + esc(c.color) + ';color:#fff;">' + esc(c.name) + '</span>').join('')
+            : '<span class="badge badge-slate">未分類</span>';
+
+          let resWrap = topTags.querySelector('.sp3-res-wrap');
+          if (!resWrap) {
+            resWrap = document.createElement('span');
+            resWrap.className = 'sp3-res-wrap';
+            resWrap.setAttribute('data-stop-prop', '1');
+            catWrap.insertAdjacentElement('afterend', resWrap);
+          }
+          resWrap.innerHTML = '<button type="button" class="badge ' + resInfo.cls + '" data-sp3-cycle-res="' + esc(fid) + '" data-sp3-q="' + esc(queueText) + '">' + resInfo.label + '</button>';
+        }
+
+        // 內置餐廳底部加上「預約切換」與「改分類」列
+        if (!isCustom) {
+          let bar = card.querySelector('.sp3-card-bar');
+          if (!bar) {
+            bar = document.createElement('div');
+            bar.className = 'sp3-card-bar';
+            bar.setAttribute('data-stop-prop', '1');
+            card.appendChild(bar);
+          }
+          bar.innerHTML =
+            '<button type="button" class="sp3-mini-btn" data-sp3-cycle-res="' + esc(fid) + '" data-sp3-q="' + esc(queueText) + '">📅 ' + resInfo.label + ' ↻</button>' +
+            '<button type="button" class="sp3-mini-btn" data-sp3-edit-single="' + esc(fid) + '" data-sp3-name="' + esc(name) + '" data-sp3-orig="' + esc(origCat) + '">🏷️ 改分類</button>';
+        }
+
+        let passCat = true;
+        if (activeCat === 'fav') passCat = isFav;
+        else if (activeCat !== 'all') passCat = assignedIds.includes(activeCat);
+        const passRes = (activeRes === 'all') || (resKey === activeRes);
+
+        const show = passCat && passRes;
+        card.classList.toggle('hidden', !show);
+        if (show) visibleCount++;
+      });
+
+      const cntPill = document.getElementById('food-count-pill');
+      if (cntPill && cards.length > 0) cntPill.textContent = '顯示 ' + visibleCount + ' 間';
+
+      const emptyEl = document.getElementById('sp3-food-empty');
+      if (emptyEl) emptyEl.classList.toggle('hidden', !(cards.length > 0 && visibleCount === 0));
+
+      renderFoodBars(cards.length, catCounts, favCount);
+    } finally {
+      if (foodObserver) foodObserver.observe(listEl, { childList: true });
+    }
+  }
+
+  function renderFoodBars(total, catCounts, favCount) {
+    const catBar = document.getElementById('sp3-cat-bar');
+    const resBar = document.getElementById('sp3-res-bar');
+    const legend = document.getElementById('food-legend');
+
+    if (catBar) {
+      const visibleCats = store.food.categories.filter(c => {
+        if (c.id === 'yufuin' && c.name === '由布院名物' && (catCounts[c.id] || 0) === 0 && activeCat !== c.id) return false;
+        return true;
+      });
+      let html = '<button type="button" class="sp3-chip" style="' +
+        (activeCat === 'all' ? 'background:#0f172a;color:#fff;border-color:#0f172a;' : '') +
+        '" data-sp3-cat="all">全部 (' + total + ')</button>';
+
+      visibleCats.forEach(c => {
+        const act = activeCat === c.id;
+        html += '<button type="button" class="sp3-chip" style="' +
+          (act ? ('background:' + esc(c.color) + ';color:#fff;border-color:' + esc(c.color) + ';') : '') +
+          '" data-sp3-cat="' + esc(c.id) + '">' +
+          '<span class="sp3-chip-dot" style="background:' + (act ? '#fff' : esc(c.color)) + ';"></span>' +
+          esc(c.name) + ' (' + (catCounts[c.id] || 0) + ')' +
+        '</button>';
+      });
+
+      html += '<button type="button" class="sp3-chip" style="' +
+        (activeCat === 'fav' ? 'background:#dc2626;color:#fff;border-color:#dc2626;' : '') +
+        '" data-sp3-cat="fav">❤️ 收藏 (' + favCount + ')</button>';
+
+      catBar.innerHTML = html;
+      if (legend) {
+        legend.innerHTML = visibleCats.map(c => '<span style="color:' + esc(c.color) + ';">● ' + esc(c.name) + ' (' + (catCounts[c.id] || 0) + ')</span>').join('');
+      }
+    }
+
+    if (resBar) {
+      const btns = [
+        { k: 'all', lbl: '預約：全部' },
+        { k: 'must', lbl: '🔴 一定要預約' },
+        { k: 'rec', lbl: '🟠 推介預約' },
+        { k: 'none', lbl: '🟢 唔使預約' },
+        { k: 'booked', lbl: '✅ 已預約' }
+      ];
+      resBar.innerHTML = btns.map(b =>
+        '<button type="button" class="sp3-res-chip ' + (activeRes === b.k ? 'active' : '') + '" data-sp3-res="' + b.k + '">' + b.lbl + '</button>'
+      ).join('');
+    }
+  }
+
+  // 自動搜尋餐廳定位 (OpenStreetMap Nominatim 免費 API)
+  async function autoLocateRestaurant() {
+    const nameVal = (document.getElementById('sp3-add-name')?.value || '').trim();
+    const addrVal = (document.getElementById('sp3-add-addr')?.value || '').trim();
+    addDraft.name = nameVal;
+    addDraft.addr = addrVal;
+
+    const rawQ = (nameVal + ' ' + addrVal).trim();
+    if (!rawQ) { toast('請先輸入餐廳名或地址再按搜尋定位', true); return; }
+
+    addDraft.searching = true;
+    addDraft.geoMsg = '🔍 正在自動追蹤餐廳地址與座標...';
+    addDraft.geoResults = [];
+    renderFoodModal();
+
+    const cityHint = getCityShortName();
+    const queries = [];
+    if (!/(日本|福岡|博多|天神|由布|東京|大阪|京都|札幌|北海道)/.test(rawQ)) {
+      queries.push(rawQ + ' ' + cityHint);
+      queries.push(rawQ + ' 日本');
+    }
+    queries.push(rawQ);
+
+    let found = [];
+    for (const q of queries) {
+      try {
+        const url = 'https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=5&accept-language=zh-TW,ja&q=' + encodeURIComponent(q);
+        const r = await fetch(url);
+        if (r.ok) {
+          const arr = await r.json();
+          if (Array.isArray(arr) && arr.length) { found = arr; break; }
+        }
+      } catch (e) {}
+    }
+
+    addDraft.searching = false;
+    if (found.length) {
+      addDraft.geoResults = found.map(it => ({
+        title: (it.name || (it.display_name || '').split(',')[0] || rawQ).trim(),
+        addr: (it.display_name || '').trim(),
+        lat: Number(it.lat),
+        lng: Number(it.lon)
+      }));
+      addDraft.geoMsg = '✅ 搵到 ' + found.length + ' 個相符地點，點選即可自動填入地址與座標：';
+    } else {
+      addDraft.geoMsg = '⚠️ 免費地圖庫暫未收錄此細店名稱，你仍可直接按下方「儲存加入」——卡片會自動配好 Google Maps 一鍵導航！';
+    }
+    renderFoodModal();
+  }
+
+  function renderFoodModal() {
+    const box = document.getElementById('sp3-food-modal-box');
+    if (!box) return;
+
+    if (foodModalMode === 'add') {
+      const previewUrl = buildMapUrl(addDraft.name || '餐廳', addDraft.addr, addDraft.lat, addDraft.lng);
+      box.innerHTML =
+        '<div class="modal-head">' +
+          '<div><h3 class="modal-title">＋ 新增自訂餐廳（自動追蹤定位）</h3>' +
+          '<div class="card-sub">輸入店名或地址即可自動配對位置並放入你自訂嘅分類</div></div>' +
+          '<button type="button" class="modal-close" data-sp3-close-food="1">✕</button>' +
+        '</div>' +
+        '<div style="display:flex;flex-direction:column;gap:8px;">' +
+          '<div><label class="memo-label">1. 餐廳名稱 *</label>' +
+          '<input id="sp3-add-name" class="field-input" type="text" value="' + esc(addDraft.name) + '" placeholder="例：一蘭拉麵 博多本店、ShinShin 拉麵"></div>' +
+          '<div><label class="memo-label">2. 地址／地區（選填，可幫手自動搜）</label>' +
+          '<div style="display:flex;gap:6px;">' +
+            '<input id="sp3-add-addr" class="field-input" type="text" value="' + esc(addDraft.addr) + '" placeholder="例：博多站筑紫口 / 貼上日文地址">' +
+            '<button type="button" class="btn btn-primary btn-sm" id="sp3-btn-geolocate" style="flex-shrink:0;" ' + (addDraft.searching ? 'disabled' : '') + '>' + (addDraft.searching ? '搜尋中...' : '🔍 自動定位') + '</button>' +
+          '</div></div>' +
+          (addDraft.lat != null ? '<div style="font-size:11px;font-weight:800;color:#059669;background:#ecfdf5;padding:7px 9px;border-radius:10px;display:flex;justify-content:space-between;align-items:center;"><span>✅ 已鎖定座標 (' + addDraft.lat.toFixed(4) + ', ' + addDraft.lng.toFixed(4) + ')</span><a href="' + previewUrl + '" target="_blank" style="color:#2563eb;text-decoration:underline;">Google 核對</a></div>' : '') +
+          (addDraft.geoMsg ? '<div style="font-size:11px;font-weight:700;color:#475569;">' + esc(addDraft.geoMsg) + '</div>' : '') +
+          (addDraft.geoResults.length ? '<div class="sp3-geo-list">' + addDraft.geoResults.map((g, i) =>
+            '<button type="button" class="sp3-geo-item" data-sp3-pick-geo="' + i + '">' +
+              '<div class="sp3-geo-name">📍 ' + esc(g.title) + '</div>' +
+              '<div class="sp3-geo-addr">' + esc(g.addr) + '</div>' +
+            '</button>'
+          ).join('') + '</div>' : '') +
+          '<div>' +
+            '<label class="memo-label">3. 放入邊個分類？（可多選，或即場開新類）</label>' +
+            '<div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px;">' +
+              store.food.categories.map(c => {
+                const on = addDraft.cats.includes(c.id);
+                return '<button type="button" class="sp3-chip" style="' +
+                  (on ? ('background:' + esc(c.color) + ';color:#fff;border-color:' + esc(c.color) + ';') : '') +
+                  '" data-sp3-add-cat="' + esc(c.id) + '">' + (on ? '✓ ' : '') + esc(c.name) + '</button>';
+              }).join('') +
+            '</div>' +
+            '<div style="display:flex;gap:5px;">' +
+              '<input id="sp3-quick-cat-name" class="field-input" type="text" placeholder="即場開新分類（例：拉麵、宵夜）">' +
+              '<button type="button" class="btn btn-outline btn-sm" id="sp3-btn-quick-cat" style="flex-shrink:0;">＋ 開分類</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="opt-grid-2">' +
+            '<div><label class="memo-label">4. 預約狀態</label>' +
+            '<select id="sp3-add-res" class="field-select">' +
+              RES_ORDER.map(k => '<option value="' + k + '" ' + (addDraft.res === k ? 'selected' : '') + '>' + RES_META[k].label + '</option>').join('') +
+            '</select></div>' +
+            '<div><label class="memo-label">5. 付款／價位</label>' +
+            '<input id="sp3-add-pay" class="field-input" type="text" value="' + esc(addDraft.pay) + '" placeholder="例：只收現金 / 約¥1500"></div>' +
+          '</div>' +
+          '<div><label class="memo-label">6. 必點／備註（選填）</label>' +
+          '<input id="sp3-add-note" class="field-input" type="text" value="' + esc(addDraft.note) + '" placeholder="例：必點濃厚豚骨、建議開門前15分鐘到"></div>' +
+          '<button type="button" class="btn btn-primary btn-full" id="sp3-btn-save-food">✅ 儲存並加入美食清單</button>' +
+        '</div>';
+      return;
+    }
+
+    if (foodModalMode === 'single' && singleFood) {
+      const curIds = getFoodCats(singleFood.id, singleFood.origCat);
+      box.innerHTML =
+        '<div class="modal-head">' +
+          '<div><h3 class="modal-title">🏷️ 設定餐廳分類</h3><div class="card-sub">' + esc(singleFood.name) + '（可多選）</div></div>' +
+          '<button type="button" class="modal-close" data-sp3-close-food="1">✕</button>' +
+        '</div>' +
+        '<div class="sp3-pick-list">' +
+          store.food.categories.map(c => {
+            const sel = curIds.includes(c.id);
+            return '<button type="button" class="sp3-pick-row ' + (sel ? 'selected' : '') + '" data-sp3-toggle-single="' + esc(c.id) + '">' +
+              '<div style="display:flex;align-items:center;gap:8px;"><span class="sp3-pick-box">✓</span>' +
+              '<span class="sp3-chip-dot" style="background:' + esc(c.color) + ';width:10px;height:10px;"></span>' +
+              '<span style="font-size:13px;font-weight:800;color:#0f172a;">' + esc(c.name) + '</span></div>' +
+            '</button>';
+          }).join('') +
+        '</div>' +
+        '<div class="opt-grid-2">' +
+          '<button type="button" class="btn btn-outline btn-sm" id="sp3-goto-manage">⚙️ 管理／新增分類</button>' +
+          '<button type="button" class="btn btn-navy btn-sm" data-sp3-close-food="1">完成</button>' +
+        '</div>';
+      return;
+    }
+
+    if (foodModalMode === 'batch' && batchCatId) {
+      const cat = store.food.categories.find(c => c.id === batchCatId);
+      if (!cat) { foodModalMode = 'manage'; renderFoodModal(); return; }
+      const allFoods = Object.values(knownByCity[getCityKey()] || {});
+      const q = batchSearch.trim().toLowerCase();
+      const filtered = q ? allFoods.filter(f => (f.name + ' ' + f.addr).toLowerCase().includes(q)) : allFoods;
+      const cnt = allFoods.filter(f => getFoodCats(f.id, f.origCat).includes(cat.id)).length;
+      box.innerHTML =
+        '<div class="modal-head">' +
+          '<div><h3 class="modal-title">📋 批量揀餐廳 ➔ ' + esc(cat.name) + '</h3><div class="card-sub">已選 ' + cnt + ' 間</div></div>' +
+          '<button type="button" class="modal-close" data-sp3-close-food="1">✕</button>' +
+        '</div>' +
+        '<input id="sp3-batch-search" class="field-input" type="search" value="' + esc(batchSearch) + '" placeholder="🔍 搜尋餐廳名或地區...">' +
+        '<div class="sp3-pick-list">' +
+          filtered.map(f => {
+            const sel = getFoodCats(f.id, f.origCat).includes(cat.id);
+            return '<button type="button" class="sp3-pick-row ' + (sel ? 'selected' : '') + '" data-sp3-toggle-batch="' + esc(f.id) + '" data-sp3-orig="' + esc(f.origCat) + '">' +
+              '<div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;"><span class="sp3-pick-box">✓</span>' +
+              '<div style="min-width:0;flex:1;"><div style="font-size:12px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(f.name) + '</div>' +
+              '<div style="font-size:10px;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(f.addr) + '</div></div></div>' +
+            '</button>';
+          }).join('') +
+        '</div>' +
+        '<button type="button" class="btn btn-navy btn-full btn-sm" id="sp3-goto-manage">← 返回分類管理</button>';
+      return;
+    }
+
+    // 管理分類主畫面
+    const allFoods = Object.values(knownByCity[getCityKey()] || {});
+    box.innerHTML =
+      '<div class="modal-head">' +
+        '<div><h3 class="modal-title">⚙️ 自訂餐廳分類管理</h3><div class="card-sub">隨意改名、換色、開新分類（如「拉麵」）並批量擺餐廳</div></div>' +
+        '<button type="button" class="modal-close" data-sp3-close-food="1">✕</button>' +
+      '</div>' +
+      '<div style="display:flex;flex-direction:column;gap:8px;">' +
+        store.food.categories.map(c => {
+          const cnt = allFoods.filter(f => getFoodCats(f.id, f.origCat).includes(c.id)).length;
+          return '<div class="sp3-cat-item">' +
+            '<div style="display:flex;align-items:center;gap:7px;">' +
+              '<button type="button" class="sp3-color-btn" style="background:' + esc(c.color) + ';" data-sp3-cycle-col="' + esc(c.id) + '"></button>' +
+              '<input class="field-input" type="text" value="' + esc(c.name) + '" data-sp3-rename-cat="' + esc(c.id) + '">' +
+              (store.food.categories.length > 1 ? '<button type="button" class="btn btn-danger-soft btn-sm" data-sp3-del-cat="' + esc(c.id) + '">🗑</button>' : '') +
+            '</div>' +
+            '<div style="display:flex;align-items:center;justify-content:space-between;">' +
+              '<span style="font-size:11px;font-weight:700;color:#64748b;">包含 ' + cnt + ' 間餐廳</span>' +
+              '<button type="button" class="btn btn-outline btn-sm" data-sp3-open-batch="' + esc(c.id) + '">📋 批量揀餐廳</button>' +
+            '</div>' +
+          '</div>';
+        }).join('') +
+      '</div>' +
+      '<div class="info-box" style="background:#eef2ff;border-color:#c7d2fe;gap:8px;">' +
+        '<div class="info-box-title" style="color:#4338ca;">＋ 新增自訂分類</div>' +
+        '<input id="sp3-new-cat-name" class="field-input" type="text" placeholder="例：拉麵、我想去的、佢想去的">' +
+        '<div class="sp3-palette">' +
+          PALETTE.map(col => '<button type="button" class="sp3-col-opt ' + (newCatColor === col ? 'active' : '') + '" style="background:' + col + ';" data-sp3-new-col="' + col + '"></button>').join('') +
+        '</div>' +
+        '<button type="button" class="btn btn-primary btn-full btn-sm" id="sp3-btn-add-cat">＋ 建立新分類</button>' +
+      '</div>' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;">' +
+        '<button type="button" class="btn btn-soft btn-sm" id="sp3-btn-reset-cats">↺ 還原預設</button>' +
+        '<button type="button" class="btn btn-navy btn-sm" data-sp3-close-food="1">完成</button>' +
+      '</div>';
+  }
+
+  // ==================== PART 2: 雙幣記帳與自動結算 (JPY / HKD) ====================
+  function calcLedgerStats() {
+    const rate = Number(store.ledger.rate) || 0.051;
+    let netHkd = 0; // 正數 = B 爭 A；負數 = A 爭 B
+    let spendAHkd = 0;
+    let spendBHkd = 0;
+    let poolJpy = 0;
+
+    store.ledger.txs.forEach(tx => {
+      const amt = Number(tx.amount) || 0;
+      if (amt <= 0) return;
+      const toHkd = (v) => (tx.currency === 'HKD' ? v : v * rate);
+      const toJpy = (v) => (tx.currency === 'JPY' ? v : v / rate);
+
+      if (tx.type === 'pool_in') {
+        poolJpy += toJpy(amt);
+        return;
+      }
+      if (tx.type === 'pool_out') {
+        poolJpy -= toJpy(amt);
+        const halfHkd = toHkd(amt) / 2;
+        spendAHkd += halfHkd;
+        spendBHkd += halfHkd;
+        return;
+      }
+      if (tx.type === 'settle') {
+        // B 還給 A -> 減少 B 爭 A (netHkd -= hkd)；A 還給 B -> netHkd += hkd
+        const h = toHkd(amt);
+        if (tx.payer === 'B') netHkd -= h;
+        else netHkd += h;
+        return;
+      }
+
+      // 一般消費 (expense)
+      let sA = 0, sB = 0;
+      if (tx.splitMode === 'aa') {
+        sA = amt / 2; sB = amt / 2;
+      } else if (tx.splitMode === 'forOther') {
+        if (tx.payer === 'A') { sA = 0; sB = amt; }
+        else { sA = amt; sB = 0; }
+      } else if (tx.splitMode === 'self') {
+        if (tx.payer === 'A') { sA = amt; sB = 0; }
+        else { sA = 0; sB = amt; }
+      } else {
+        sA = Number(tx.shareA) || 0;
+        sB = Number(tx.shareB) || 0;
+      }
+
+      spendAHkd += toHkd(sA);
+      spendBHkd += toHkd(sB);
+
+      if (tx.payer === 'A') netHkd += toHkd(sB);
+      else if (tx.payer === 'B') netHkd -= toHkd(sA);
+    });
+
+    const netJpy = netHkd / rate;
+    const isClear = Math.abs(netHkd) < 0.05 && Math.abs(netJpy) < 1;
+    return {
+      rate,
+      isClear,
+      debtor: netHkd > 0 ? 'B' : 'A',
+      creditor: netHkd > 0 ? 'A' : 'B',
+      absHkd: Math.abs(netHkd),
+      absJpy: Math.round(Math.abs(netJpy)),
+      spendAHkd,
+      spendAJpy: Math.round(spendAHkd / rate),
+      spendBHkd,
+      spendBJpy: Math.round(spendBHkd / rate),
+      poolJpy: Math.round(poolJpy),
+      poolHkd: poolJpy * rate
+    };
+  }
+
+  function fmtJPY(n) { return '¥' + Math.round(Number(n) || 0).toLocaleString('en-US'); }
+  function fmtHKD(n) { return 'HK$' + (Number(n) || 0).toFixed(1); }
+
+  function updateLedgerBar() {
+    const valEl = document.getElementById('sp3-lb-val');
+    if (!valEl) return;
+    const st = calcLedgerStats();
+    const nA = store.ledger.nameA;
+    const nB = store.ledger.nameB;
+    if (st.isClear) {
+      valEl.textContent = store.ledger.txs.length ? '✅ 已兩清（0 欠款）· 共 ' + store.ledger.txs.length + ' 筆帳' : '未有記帳 · 撳入去記第一筆';
+    } else {
+      const who = (st.debtor === 'A' ? nA : nB) + ' 爭 ' + (st.creditor === 'A' ? nA : nB);
+      valEl.textContent = who + '：' + fmtJPY(st.absJpy) + ' / ' + fmtHKD(st.absHkd);
+    }
+  }
+
+  function renderLedgerModal() {
+    const box = document.getElementById('sp3-ledger-modal-box');
+    if (!box) return;
+    const st = calcLedgerStats();
+    const nA = store.ledger.nameA;
+    const nB = store.ledger.nameB;
+    const debtorName = st.debtor === 'A' ? nA : nB;
+    const creditorName = st.creditor === 'A' ? nA : nB;
+
+    const heroHtml = st.isClear
+      ? '<div class="sp3-settle-hero clear">' +
+          '<div style="font-size:11px;font-weight:800;opacity:0.9;">✅ 目前結算狀態</div>' +
+          '<div class="sp3-settle-amt">兩位已經兩清！</div>' +
+          '<div class="sp3-settle-sub">' + esc(nA) + ' 同 ' + esc(nB) + ' 互不相欠（匯率：100円 = HK$' + (st.rate * 100).toFixed(2) + '）</div>' +
+        '</div>'
+      : '<div class="sp3-settle-hero">' +
+          '<div style="font-size:11px;font-weight:800;opacity:0.9;">⚖️ 自動計數結算（日圓 ⇄ 港元同步顯示）</div>' +
+          '<div class="sp3-settle-amt">' + esc(debtorName) + ' 爭 ' + esc(creditorName) + '</div>' +
+          '<div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;">' +
+            '<span style="font-size:22px;font-weight:900;">' + fmtJPY(st.absJpy) + '</span>' +
+            '<span style="font-size:15px;font-weight:800;background:rgba(255,255,255,0.2);padding:2px 9px;border-radius:999px;">≈ ' + fmtHKD(st.absHkd) + '</span>' +
+          '</div>' +
+          '<div class="opt-grid-2" style="margin-top:2px;">' +
+            '<button type="button" class="btn btn-sm" style="background:#fff;color:#1e3a8a;font-weight:900;" data-sp3-quick-settle="JPY">💴 用日圓找數</button>' +
+            '<button type="button" class="btn btn-sm" style="background:#fef3c7;color:#92400e;font-weight:900;" data-sp3-quick-settle="HKD">🇭🇰 用港元找數</button>' +
+          '</div>' +
+        '</div>';
+
+    const nameEditHtml = editNamesOpen
+      ? '<div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:13px;padding:10px;display:flex;flex-direction:column;gap:7px;">' +
+          '<div style="font-size:11px;font-weight:900;color:#0f172a;">✏️ 自訂旅伴暱稱與日圓匯率</div>' +
+          '<div class="opt-grid-2">' +
+            '<input id="sp3-name-a" class="field-input" type="text" value="' + esc(nA) + '" placeholder="A 同學名稱">' +
+            '<input id="sp3-name-b" class="field-input" type="text" value="' + esc(nB) + '" placeholder="B 同學名稱">' +
+          '</div>' +
+          '<div style="display:flex;align-items:center;gap:6px;">' +
+            '<span style="font-size:11px;font-weight:800;color:#475569;flex-shrink:0;">100 日圓 = HK$</span>' +
+            '<input id="sp3-rate-100" class="field-input" type="number" step="0.05" value="' + (st.rate * 100).toFixed(2) + '">' +
+            '<button type="button" class="btn btn-primary btn-sm" id="sp3-save-settings" style="flex-shrink:0;">儲存</button>' +
+          '</div>' +
+        '</div>'
+      : '';
+
+    let tabBody = '';
+    if (ledgerTab === 'add') {
+      const sym = expDraft.currency === 'JPY' ? '¥' : 'HK$';
+      const numAmt = Number(expDraft.amount) || 0;
+      const convPreview = numAmt > 0
+        ? (expDraft.currency === 'JPY' ? ('≈ ' + fmtHKD(numAmt * st.rate)) : ('≈ ' + fmtJPY(numAmt / st.rate)))
+        : '';
+
+      tabBody =
+        '<div style="display:flex;flex-direction:column;gap:8px;">' +
+          '<div class="opt-grid-2">' +
+            '<div><label class="memo-label">項目名稱</label>' +
+            '<input id="sp3-exp-title" class="field-input" type="text" value="' + esc(expDraft.title) + '" placeholder="例：拉麵、藥妝、車飛"></div>' +
+            '<div><label class="memo-label">金額 (' + sym + ') <span id="sp3-conv-prev" style="color:#4f46e5;">' + convPreview + '</span></label>' +
+            '<input id="sp3-exp-amt" class="field-input" type="number" inputmode="decimal" value="' + esc(expDraft.amount) + '" placeholder="輸入銀碼"></div>' +
+          '</div>' +
+          '<div><label class="memo-label">1. 今次用咩貨幣畀錢？</label>' +
+            '<div class="sp3-seg">' +
+              '<button type="button" class="sp3-seg-btn ' + (expDraft.currency === 'JPY' ? 'active' : '') + '" data-sp3-ecur="JPY">💴 日圓 (JPY)</button>' +
+              '<button type="button" class="sp3-seg-btn ' + (expDraft.currency === 'HKD' ? 'active' : '') + '" data-sp3-ecur="HKD">🇭🇰 港元 (HKD)</button>' +
+            '</div></div>' +
+          '<div><label class="memo-label">2. 邊個先畀錢？</label>' +
+            '<div class="sp3-seg">' +
+              '<button type="button" class="sp3-seg-btn ' + (expDraft.payer === 'A' ? 'active' : '') + '" data-sp3-epayer="A">👤 ' + esc(nA) + ' 畀</button>' +
+              '<button type="button" class="sp3-seg-btn ' + (expDraft.payer === 'B' ? 'active' : '') + '" data-sp3-epayer="B">👤 ' + esc(nB) + ' 畀</button>' +
+            '</div></div>' +
+          '<div><label class="memo-label">3. 呢筆數點樣分？</label>' +
+            '<div class="sp3-seg">' +
+              '<button type="button" class="sp3-seg-btn ' + (expDraft.splitMode === 'aa' ? 'active' : '') + '" data-sp3-esplit="aa">⚖️ 兩人平分 (AA)</button>' +
+              '<button type="button" class="sp3-seg-btn ' + (expDraft.splitMode === 'forOther' ? 'active' : '') + '" data-sp3-esplit="forOther">🤝 幫 ' + esc(expDraft.payer === 'A' ? nB : nA) + ' 全墊支</button>' +
+              '<button type="button" class="sp3-seg-btn ' + (expDraft.splitMode === 'custom' ? 'active' : '') + '" data-sp3-esplit="custom">🔢 自訂各自銀碼</button>' +
+              '<button type="button" class="sp3-seg-btn ' + (expDraft.splitMode === 'self' ? 'active' : '') + '" data-sp3-esplit="self">🛍️ 自己消費(唔計爭)</button>' +
+            '</div></div>' +
+          (expDraft.splitMode === 'custom'
+            ? '<div class="opt-grid-2" style="background:#eef2ff;padding:8px;border-radius:11px;border:1px solid #c7d2fe;">' +
+                '<div><label class="memo-label">' + esc(nA) + ' 應付 (' + sym + ')</label><input id="sp3-share-a" class="field-input" type="number" inputmode="decimal" value="' + esc(expDraft.shareA) + '" placeholder="例：200"></div>' +
+                '<div><label class="memo-label">' + esc(nB) + ' 應付 (' + sym + ')</label><input id="sp3-share-b" class="field-input" type="number" inputmode="decimal" value="' + esc(expDraft.shareB) + '" placeholder="自動計算"></div>' +
+              '</div>'
+            : '') +
+          '<button type="button" class="btn btn-primary btn-full" id="sp3-btn-add-exp">➕ 記低呢筆帳</button>' +
+        '</div>';
+    } else if (ledgerTab === 'settle') {
+      const sym = setDraft.currency === 'JPY' ? '¥' : 'HK$';
+      tabBody =
+        '<div style="display:flex;flex-direction:column;gap:8px;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:13px;padding:11px;">' +
+          '<div style="font-size:12px;font-weight:900;color:#065f46;">💸 登記還款／找數（支援日圓或港元，亦可分批還）</div>' +
+          '<div><label class="memo-label">1. 邊個還錢畀邊個？</label>' +
+            '<div class="sp3-seg">' +
+              '<button type="button" class="sp3-seg-btn ' + (setDraft.from === 'B' ? 'active' : '') + '" data-sp3-sfrom="B">' + esc(nB) + ' ➔ 還畀 ' + esc(nA) + '</button>' +
+              '<button type="button" class="sp3-seg-btn ' + (setDraft.from === 'A' ? 'active' : '') + '" data-sp3-sfrom="A">' + esc(nA) + ' ➔ 還畀 ' + esc(nB) + '</button>' +
+            '</div></div>' +
+          '<div><label class="memo-label">2. 今次揀用咩貨幣還？</label>' +
+            '<div class="sp3-seg">' +
+              '<button type="button" class="sp3-seg-btn ' + (setDraft.currency === 'JPY' ? 'active' : '') + '" data-sp3-scur="JPY">💴 畀日圓現金 (JPY)</button>' +
+              '<button type="button" class="sp3-seg-btn ' + (setDraft.currency === 'HKD' ? 'active' : '') + '" data-sp3-scur="HKD">🇭🇰 轉港元 PayMe/FPS</button>' +
+            '</div></div>' +
+          '<div class="opt-grid-2">' +
+            '<div><label class="memo-label">還款金額 (' + sym + ')</label><input id="sp3-set-amt" class="field-input" type="number" inputmode="decimal" value="' + esc(setDraft.amount) + '" placeholder="輸入實還金額"></div>' +
+            '<div><label class="memo-label">備註（選填）</label><input id="sp3-set-note" class="field-input" type="text" value="' + esc(setDraft.note) + '" placeholder="例：PayMe / 俾現金"></div>' +
+          '</div>' +
+          '<button type="button" class="btn btn-navy btn-full" id="sp3-btn-add-settle">✅ 確認登記還款並扣減欠款</button>' +
+        '</div>';
+    } else {
+      const listHtml = store.ledger.txs.length
+        ? '<div class="sp3-tx-list">' + store.ledger.txs.map(tx => {
+            const sym = tx.currency === 'JPY' ? '¥' : 'HK$';
+            const otherAmt = tx.currency === 'JPY' ? fmtHKD(tx.amount * st.rate) : fmtJPY(tx.amount / st.rate);
+            const pName = tx.payer === 'A' ? nA : (tx.payer === 'B' ? nB : '公費池');
+            let sub = '';
+            let cls = '';
+            if (tx.type === 'settle') {
+              cls = 'settle';
+              const toName = tx.payer === 'A' ? nB : nA;
+              sub = '💸 ' + pName + ' 還款給 ' + toName + (tx.title ? ' · ' + tx.title : '');
+            } else if (tx.type === 'pool_in') {
+              cls = 'pool';
+              sub = '🪙 存入公費現金池';
+            } else if (tx.type === 'pool_out') {
+              cls = 'pool';
+              sub = '🪙 公費現金支出';
+            } else {
+              const modeTxt = tx.splitMode === 'aa' ? '兩人平分 AA'
+                : (tx.splitMode === 'forOther' ? ('幫 ' + (tx.payer === 'A' ? nB : nA) + ' 墊支')
+                : (tx.splitMode === 'self' ? '各自消費' : (nA + ' ' + sym + tx.shareA + ' / ' + nB + ' ' + sym + tx.shareB)));
+              sub = pName + ' 先付 · ' + modeTxt;
+            }
+            const dt = new Date(tx.ts || Date.now());
+            const timeStr = (dt.getMonth() + 1) + '/' + dt.getDate() + ' ' + String(dt.getHours()).padStart(2, '0') + ':' + String(dt.getMinutes()).padStart(2, '0');
+            return '<div class="sp3-tx-item ' + cls + '">' +
+              '<div style="min-width:0;flex:1;">' +
+                '<div style="font-size:12px;font-weight:900;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(tx.title || (tx.type === 'settle' ? '還款找數' : '旅行消費')) + '</div>' +
+                '<div style="font-size:10px;color:#64748b;font-weight:700;margin-top:2px;">' + esc(sub) + ' · ' + timeStr + '</div>' +
+              '</div>' +
+              '<div style="text-align:right;flex-shrink:0;">' +
+                '<div style="font-size:13px;font-weight:900;color:#0f172a;">' + sym + (tx.currency === 'JPY' ? Math.round(tx.amount).toLocaleString('en-US') : Number(tx.amount).toFixed(1)) + '</div>' +
+                '<div style="font-size:10px;color:#4f46e5;font-weight:700;">≈ ' + otherAmt + '</div>' +
+              '</div>' +
+              '<button type="button" class="sp3-mini-btn del" style="padding:4px 7px;" data-sp3-del-tx="' + esc(tx.id) + '">🗑</button>' +
+            '</div>';
+          }).join('') + '</div>'
+        : '<div style="text-align:center;font-size:12px;color:#64748b;padding:18px;background:#f8fafc;border-radius:12px;border:1px dashed #cbd5e1;">暫時未有任何帳目紀錄</div>';
+
+      tabBody = listHtml;
+    }
+
+    const poolHtml = poolOpen
+      ? '<div class="sp3-pool-box">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;">' +
+            '<span style="font-size:12px;font-weight:900;color:#92400e;">🪙 公費現金池（選用備用）</span>' +
+            '<span style="font-size:12px;font-weight:900;color:#b45309;">餘額：' + fmtJPY(st.poolJpy) + '</span>' +
+          '</div>' +
+          '<div class="opt-grid-2">' +
+            '<input id="sp3-pool-title" class="field-input" type="text" placeholder="用途（例：夾公數 / 夜市小食）">' +
+            '<input id="sp3-pool-amt" class="field-input" type="number" inputmode="decimal" placeholder="日圓金額 (¥)">' +
+          '</div>' +
+          '<div class="opt-grid-2">' +
+            '<button type="button" class="btn btn-outline btn-sm" id="sp3-pool-in">＋ 夾錢入公數</button>' +
+            '<button type="button" class="btn btn-navy btn-sm" id="sp3-pool-out">－ 扣公數消費</button>' +
+          '</div>' +
+        '</div>'
+      : '';
+
+    box.innerHTML =
+      '<div class="modal-head">' +
+        '<div><h3 class="modal-title">💰 雙幣記帳與自動結算</h3>' +
+        '<div id="sp3-cloud-note" class="card-sub"></div></div>' +
+        '<div style="display:flex;gap:5px;align-items:center;">' +
+          '<button type="button" class="btn btn-soft btn-sm" id="sp3-toggle-names">✏️ 改名/匯率</button>' +
+          '<button type="button" class="modal-close" data-sp3-close-ledger="1">✕</button>' +
+        '</div>' +
+      '</div>' +
+      nameEditHtml +
+      heroHtml +
+      '<div class="sp3-stat-grid">' +
+        '<div class="sp3-stat-card"><div class="sp3-stat-lbl">👤 ' + esc(nA) + ' 個人總花費</div><div class="sp3-stat-v1">' + fmtJPY(st.spendAJpy) + '</div><div class="sp3-stat-v2">≈ ' + fmtHKD(st.spendAHkd) + '</div></div>' +
+        '<div class="sp3-stat-card"><div class="sp3-stat-lbl">👤 ' + esc(nB) + ' 個人總花費</div><div class="sp3-stat-v1">' + fmtJPY(st.spendBJpy) + '</div><div class="sp3-stat-v2">≈ ' + fmtHKD(st.spendBHkd) + '</div></div>' +
+      '</div>' +
+      '<div class="sp3-tabs">' +
+        '<button type="button" class="sp3-tab-btn ' + (ledgerTab === 'add' ? 'active' : '') + '" data-sp3-ltab="add">➕ 記一筆</button>' +
+        '<button type="button" class="sp3-tab-btn ' + (ledgerTab === 'settle' ? 'active' : '') + '" data-sp3-ltab="settle">💸 還款找數</button>' +
+        '<button type="button" class="sp3-tab-btn ' + (ledgerTab === 'list' ? 'active' : '') + '" data-sp3-ltab="list">📋 明細 (' + store.ledger.txs.length + ')</button>' +
+      '</div>' +
+      tabBody +
+      '<button type="button" class="btn btn-soft btn-sm btn-full" id="sp3-toggle-pool">' + (poolOpen ? '▴ 收起公費現金池' : '▾ 展開公費現金池（選用・目前 ' + fmtJPY(st.poolJpy) + '）') + '</button>' +
+      poolHtml;
+
+    updateCloudStatusNote();
+  }
+
+  // ==================== UI 注入 ====================
+  function injectUI() {
+    // 1. 記帳快捷欄（插喺 .app-main 頂部、旅程切換欄下面）
+    const main = document.querySelector('.app-main') || document.querySelector('main');
+    if (main && !document.getElementById('sp3-ledger-bar')) {
+      const bar = document.createElement('button');
+      bar.id = 'sp3-ledger-bar';
+      bar.type = 'button';
+      bar.className = 'sp3-ledger-bar';
+      bar.innerHTML =
+        '<div class="sp3-lb-left">' +
+          '<div class="sp3-lb-ico">💰</div>' +
+          '<div style="min-width:0;flex:1;">' +
+            '<div class="sp3-lb-kicker">雙幣 AA 記帳・自動計邊個爭邊個</div>' +
+            '<div id="sp3-lb-val" class="sp3-lb-val">載入中...</div>' +
+          '</div>' +
+        '</div>' +
+        '<span class="sp3-lb-pill">記帳 / 找數</span>';
+      const mtBar = document.getElementById('mt-switcher-bar');
+      if (mtBar) mtBar.insertAdjacentElement('afterend', bar);
+      else main.insertBefore(bar, main.firstChild);
+    }
+
+    // 2. 美食分類＋新增餐廳控制列
+    const anchor = document.getElementById('food-cat-pills') || document.getElementById('food-list');
+    if (anchor && !document.getElementById('sp3-food-ctrl')) {
+      const ctrl = document.createElement('div');
+      ctrl.id = 'sp3-food-ctrl';
+      ctrl.className = 'sp3-food-ctrl';
+      ctrl.innerHTML =
+        '<div class="sp3-food-toprow">' +
+          '<div id="sp3-cat-bar" class="sp3-cat-scroll no-scrollbar"></div>' +
+        '</div>' +
+        '<div class="sp3-action-row">' +
+          '<div id="sp3-res-bar" class="sp3-res-scroll no-scrollbar"></div>' +
+          '<div style="display:flex;gap:5px;flex-shrink:0;">' +
+            '<button type="button" class="btn btn-primary btn-sm" id="sp3-btn-open-add">＋ 新增餐廳</button>' +
+            '<button type="button" class="btn btn-navy btn-sm" id="sp3-btn-open-manage">⚙️ 分類</button>' +
+          '</div>' +
+        '</div>';
+      if (anchor.id === 'food-cat-pills') anchor.insertAdjacentElement('afterend', ctrl);
+      else anchor.insertAdjacentElement('beforebegin', ctrl);
+    }
+
+    const foodList = document.getElementById('food-list');
+    if (foodList && !document.getElementById('sp3-food-empty')) {
+      const emp = document.createElement('div');
+      emp.id = 'sp3-food-empty';
+      emp.className = 'info-box hidden';
+      emp.style.cssText = 'text-align:center;padding:18px 14px;align-items:center;';
+      emp.innerHTML =
+        '<div style="font-size:22px;">🍜</div>' +
+        '<div class="info-box-title">此分類暫時未有餐廳</div>' +
+        '<p class="info-box-text">你可以按「＋ 新增餐廳」輸入店名自動定位加入，或按「⚙️ 分類 ➔ 批量揀餐廳」。</p>' +
+        '<div style="display:flex;gap:6px;">' +
+          '<button type="button" class="btn btn-primary btn-sm" id="sp3-empty-add">＋ 新增餐廳</button>' +
+          '<button type="button" class="btn btn-outline btn-sm" id="sp3-empty-reset">顯示全部</button>' +
+        '</div>';
+      foodList.insertAdjacentElement('afterend', emp);
+    }
+
+    // 3. 兩個獨立彈窗
+    const host = document.querySelector('.app-shell') || document.body;
+    if (!document.getElementById('sp3-food-modal')) {
+      const fm = document.createElement('div');
+      fm.id = 'sp3-food-modal';
+      fm.className = 'modal-backdrop hidden';
+      fm.style.zIndex = '98';
+      fm.innerHTML = '<div id="sp3-food-modal-box" class="modal-box no-scrollbar"></div>';
+      host.appendChild(fm);
+    }
+    if (!document.getElementById('sp3-ledger-modal')) {
+      const lm = document.createElement('div');
+      lm.id = 'sp3-ledger-modal';
+      lm.className = 'modal-backdrop hidden';
+      lm.style.zIndex = '99';
+      lm.innerHTML = '<div id="sp3-ledger-modal-box" class="modal-box no-scrollbar"></div>';
+      host.appendChild(lm);
+    }
+  }
+
+  // ==================== 事件處理 ====================
+  function bindEvents() {
+    document.addEventListener('click', (e) => {
+      const t = e.target;
+
+      // --- 美食篩選與操作 ---
+      const catBtn = t.closest('[data-sp3-cat]');
+      if (catBtn) { activeCat = catBtn.getAttribute('data-sp3-cat'); enhanceFoodList(); return; }
+
+      const resBtn = t.closest('[data-sp3-res]');
+      if (resBtn) { activeRes = resBtn.getAttribute('data-sp3-res'); enhanceFoodList(); return; }
+
+      const cycRes = t.closest('[data-sp3-cycle-res]');
+      if (cycRes) {
+        e.stopPropagation();
+        const fid = cycRes.getAttribute('data-sp3-cycle-res');
+        const q = cycRes.getAttribute('data-sp3-q') || '';
+        const cur = getFoodRes(fid, q);
+        const nxt = RES_ORDER[(RES_ORDER.indexOf(cur) + 1) % RES_ORDER.length];
+        store.food.resMap[fid] = nxt;
+        saveStore(false);
+        enhanceFoodList();
+        toast('預約狀態：' + RES_META[nxt].label);
+        return;
+      }
+
+      if (t.closest('#sp3-btn-open-add') || t.closest('#sp3-empty-add')) {
+        const defaultCat = (activeCat !== 'all' && activeCat !== 'fav') ? [activeCat] : [store.food.categories[0]?.id].filter(Boolean);
+        addDraft = { name: '', addr: '', lat: null, lng: null, cats: defaultCat, res: 'none', pay: '', note: '', geoResults: [], searching: false, geoMsg: '' };
+        foodModalMode = 'add';
+        renderFoodModal();
+        document.getElementById('sp3-food-modal')?.classList.remove('hidden');
+        return;
+      }
+
+      if (t.closest('#sp3-btn-open-manage') || t.closest('#sp3-goto-manage')) {
+        foodModalMode = 'manage';
+        renderFoodModal();
+        document.getElementById('sp3-food-modal')?.classList.remove('hidden');
+        return;
+      }
+
+      if (t.closest('#sp3-empty-reset')) { activeCat = 'all'; activeRes = 'all'; enhanceFoodList(); return; }
+      if (t.closest('[data-sp3-close-food]')) { document.getElementById('sp3-food-modal')?.classList.add('hidden'); return; }
+
+      if (t.closest('#sp3-btn-geolocate')) { autoLocateRestaurant(); return; }
+
+      const pickGeo = t.closest('[data-sp3-pick-geo]');
+      if (pickGeo) {
+        const g = addDraft.geoResults[Number(pickGeo.getAttribute('data-sp3-pick-geo'))];
+        if (g) {
+          if (!addDraft.name) addDraft.name = g.title;
+          addDraft.addr = g.addr;
+          addDraft.lat = g.lat;
+          addDraft.lng = g.lng;
+          addDraft.geoResults = [];
+          addDraft.geoMsg = '';
+          renderFoodModal();
+          toast('📍 已自動填入地址與定位！');
+        }
+        return;
+      }
+
+      const addCatChip = t.closest('[data-sp3-add-cat]');
+      if (addCatChip) {
+        const cid = addCatChip.getAttribute('data-sp3-add-cat');
+        const idx = addDraft.cats.indexOf(cid);
+        if (idx === -1) addDraft.cats.push(cid); else addDraft.cats.splice(idx, 1);
+        renderFoodModal();
+        return;
+      }
+
+      if (t.closest('#sp3-btn-quick-cat')) {
+        const inp = document.getElementById('sp3-quick-cat-name');
+        const nm = (inp?.value || '').trim();
+        if (!nm) { toast('請輸入新分類名稱（例：拉麵）', true); return; }
+        const cid = 'cat_' + Date.now();
+        const col = PALETTE[store.food.categories.length % PALETTE.length];
+        store.food.categories.push({ id: cid, name: nm, color: col });
+        addDraft.cats.push(cid);
+        saveStore(false);
+        enhanceFoodList();
+        renderFoodModal();
+        toast('✨ 已開新分類「' + nm + '」並自動勾選！');
+        return;
+      }
+
+      if (t.closest('#sp3-btn-save-food')) {
+        const name = (document.getElementById('sp3-add-name')?.value || '').trim();
+        if (!name) { toast('請輸入餐廳名稱', true); return; }
+        const addr = (document.getElementById('sp3-add-addr')?.value || '').trim();
+        const res = document.getElementById('sp3-add-res')?.value || 'none';
+        const pay = (document.getElementById('sp3-add-pay')?.value || '').trim();
+        const note = (document.getElementById('sp3-add-note')?.value || '').trim();
+        const fid = 'cfood_' + Date.now();
+        const cats = addDraft.cats.length ? addDraft.cats.slice() : [store.food.categories[0]?.id].filter(Boolean);
+
+        store.food.customList.unshift({
+          id: fid, name, addr, lat: addDraft.lat, lng: addDraft.lng,
+          cats, res, pay, note, cityKey: getCityKey()
+        });
+        store.food.catMap[fid] = cats;
+        store.food.resMap[fid] = res;
+        saveStore(false);
+        enhanceFoodList();
+        document.getElementById('sp3-food-modal')?.classList.add('hidden');
+        toast('✅ 已加入「' + name + '」到美食清單！');
+        return;
+      }
+
+      const delFood = t.closest('[data-sp3-del-food]');
+      if (delFood) {
+        e.stopPropagation();
+        const fid = delFood.getAttribute('data-sp3-del-food');
+        store.food.customList = store.food.customList.filter(x => x.id !== fid);
+        delete store.food.catMap[fid];
+        delete store.food.resMap[fid];
+        saveStore(false);
+        enhanceFoodList();
+        toast('🗑 已刪除自訂餐廳');
+        return;
+      }
+
+      const editSingle = t.closest('[data-sp3-edit-single]');
+      if (editSingle) {
+        e.stopPropagation();
+        singleFood = {
+          id: editSingle.getAttribute('data-sp3-edit-single'),
+          name: editSingle.getAttribute('data-sp3-name') || '',
+          origCat: editSingle.getAttribute('data-sp3-orig') || ''
+        };
+        foodModalMode = 'single';
+        renderFoodModal();
+        document.getElementById('sp3-food-modal')?.classList.remove('hidden');
+        return;
+      }
+
+      const togSingle = t.closest('[data-sp3-toggle-single]');
+      if (togSingle && singleFood) {
+        const cid = togSingle.getAttribute('data-sp3-toggle-single');
+        const cur = getFoodCats(singleFood.id, singleFood.origCat);
+        const i = cur.indexOf(cid);
+        if (i === -1) cur.push(cid); else cur.splice(i, 1);
+        store.food.catMap[singleFood.id] = cur;
+        saveStore(false);
+        enhanceFoodList();
+        renderFoodModal();
+        return;
+      }
+
+      const cycCol = t.closest('[data-sp3-cycle-col]');
+      if (cycCol) {
+        const c = store.food.categories.find(x => x.id === cycCol.getAttribute('data-sp3-cycle-col'));
+        if (c) { c.color = PALETTE[(PALETTE.indexOf(c.color) + 1) % PALETTE.length]; saveStore(false); enhanceFoodList(); renderFoodModal(); }
+        return;
+      }
+
+      const newCol = t.closest('[data-sp3-new-col]');
+      if (newCol) { newCatColor = newCol.getAttribute('data-sp3-new-col'); renderFoodModal(); return; }
+
+      if (t.closest('#sp3-btn-add-cat')) {
+        const inp = document.getElementById('sp3-new-cat-name');
+        const nm = (inp?.value || '').trim();
+        if (!nm) { toast('請輸入新分類名稱', true); return; }
+        store.food.categories.push({ id: 'cat_' + Date.now(), name: nm, color: newCatColor });
+        saveStore(false);
+        enhanceFoodList();
+        renderFoodModal();
+        toast('✨ 已新增分類「' + nm + '」');
+        return;
+      }
+
+      const delCat = t.closest('[data-sp3-del-cat]');
+      if (delCat) {
+        const cid = delCat.getAttribute('data-sp3-del-cat');
+        if (store.food.categories.length <= 1) return;
+        store.food.categories = store.food.categories.filter(c => c.id !== cid);
+        Object.keys(store.food.catMap).forEach(fid => { store.food.catMap[fid] = (store.food.catMap[fid] || []).filter(x => x !== cid); });
+        if (activeCat === cid) activeCat = 'all';
+        saveStore(false);
+        enhanceFoodList();
+        renderFoodModal();
+        toast('🗑 已移除分類');
+        return;
+      }
+
+      const openBatch = t.closest('[data-sp3-open-batch]');
+      if (openBatch) { batchCatId = openBatch.getAttribute('data-sp3-open-batch'); batchSearch = ''; foodModalMode = 'batch'; renderFoodModal(); return; }
+
+      const togBatch = t.closest('[data-sp3-toggle-batch]');
+      if (togBatch && batchCatId) {
+        const fid = togBatch.getAttribute('data-sp3-toggle-batch');
+        const orig = togBatch.getAttribute('data-sp3-orig') || '';
+        const cur = getFoodCats(fid, orig);
+        const i = cur.indexOf(batchCatId);
+        if (i === -1) cur.push(batchCatId); else cur.splice(i, 1);
+        store.food.catMap[fid] = cur;
+        saveStore(false);
+        enhanceFoodList();
+        renderFoodModal();
+        return;
+      }
+
+      if (t.closest('#sp3-btn-reset-cats')) {
+        store.food.categories = JSON.parse(JSON.stringify(DEFAULT_CATS));
+        store.food.catMap = {};
+        activeCat = 'all';
+        saveStore(false);
+        enhanceFoodList();
+        renderFoodModal();
+        toast('↺ 已還原預設分類');
+        return;
+      }
+
+      // --- 雙幣記帳與拆數操作 ---
+      if (t.closest('#sp3-ledger-bar')) {
+        renderLedgerModal();
+        document.getElementById('sp3-ledger-modal')?.classList.remove('hidden');
+        return;
+      }
+      if (t.closest('[data-sp3-close-ledger]')) { document.getElementById('sp3-ledger-modal')?.classList.add('hidden'); return; }
+
+      if (t.closest('#sp3-toggle-names')) { editNamesOpen = !editNamesOpen; renderLedgerModal(); return; }
+      if (t.closest('#sp3-toggle-pool')) { poolOpen = !poolOpen; renderLedgerModal(); return; }
+
+      if (t.closest('#sp3-save-settings')) {
+        const a = (document.getElementById('sp3-name-a')?.value || '').trim() || 'A 同學';
+        const b = (document.getElementById('sp3-name-b')?.value || '').trim() || 'B 同學';
+        const r100 = Number(document.getElementById('sp3-rate-100')?.value);
+        store.ledger.nameA = a;
+        store.ledger.nameB = b;
+        if (r100 > 0) store.ledger.rate = r100 / 100;
+        editNamesOpen = false;
+        saveStore(false);
+        renderLedgerModal();
+        toast('✅ 已更新暱稱與匯率');
+        return;
+      }
+
+      const ltab = t.closest('[data-sp3-ltab]');
+      if (ltab) {
+        ledgerTab = ltab.getAttribute('data-sp3-ltab');
+        if (ledgerTab === 'settle') {
+          const st = calcLedgerStats();
+          if (!st.isClear) {
+            setDraft.from = st.debtor;
+            setDraft.amount = setDraft.currency === 'JPY' ? String(st.absJpy) : st.absHkd.toFixed(1);
+          }
+        }
+        renderLedgerModal();
+        return;
+      }
+
+      const qs = t.closest('[data-sp3-quick-settle]');
+      if (qs) {
+        const cur = qs.getAttribute('data-sp3-quick-settle');
+        const st = calcLedgerStats();
+        ledgerTab = 'settle';
+        setDraft.currency = cur;
+        setDraft.from = st.debtor;
+        setDraft.amount = cur === 'JPY' ? String(st.absJpy) : st.absHkd.toFixed(1);
+        setDraft.note = cur === 'JPY' ? '日圓現金找數' : '港元找數';
+        renderLedgerModal();
+        return;
+      }
+
+      const ecur = t.closest('[data-sp3-ecur]');
+      if (ecur) { expDraft.currency = ecur.getAttribute('data-sp3-ecur'); renderLedgerModal(); return; }
+
+      const epayer = t.closest('[data-sp3-epayer]');
+      if (epayer) { expDraft.payer = epayer.getAttribute('data-sp3-epayer'); renderLedgerModal(); return; }
+
+      const esplit = t.closest('[data-sp3-esplit]');
+      if (esplit) {
+        expDraft.splitMode = esplit.getAttribute('data-sp3-esplit');
+        const a = Number(expDraft.amount) || 0;
+        if (expDraft.splitMode === 'custom' && a > 0 && !expDraft.shareA) {
+          expDraft.shareA = String(Math.round(a * 50) / 100);
+          expDraft.shareB = String(Math.round((a - Number(expDraft.shareA)) * 100) / 100);
+        }
+        renderLedgerModal();
+        return;
+      }
+
+      if (t.closest('#sp3-btn-add-exp')) {
+        const title = (document.getElementById('sp3-exp-title')?.value || '').trim() || '旅行消費';
+        const amount = Number(document.getElementById('sp3-exp-amt')?.value);
+        if (!amount || amount <= 0) { toast('請輸入大於 0 嘅金額', true); return; }
+        let shareA = 0, shareB = 0;
+        if (expDraft.splitMode === 'custom') {
+          shareA = Number(document.getElementById('sp3-share-a')?.value) || 0;
+          shareB = Number(document.getElementById('sp3-share-b')?.value) || 0;
+          if (Math.abs((shareA + shareB) - amount) > 0.5) {
+            toast('自訂兩邊金額相加必須等於總金額 ' + amount, true); return;
+          }
+        }
+        store.ledger.txs.unshift({
+          id: 'tx_' + Date.now(), ts: Date.now(), type: 'expense',
+          title, currency: expDraft.currency, amount,
+          payer: expDraft.payer, splitMode: expDraft.splitMode, shareA, shareB
+        });
+        expDraft.title = ''; expDraft.amount = ''; expDraft.shareA = ''; expDraft.shareB = '';
+        saveStore(false);
+        renderLedgerModal();
+        toast('✅ 已記帳並重新計算結算金額！');
+        return;
+      }
+
+      const sfrom = t.closest('[data-sp3-sfrom]');
+      if (sfrom) { setDraft.from = sfrom.getAttribute('data-sp3-sfrom'); renderLedgerModal(); return; }
+
+      const scur = t.closest('[data-sp3-scur]');
+      if (scur) {
+        setDraft.currency = scur.getAttribute('data-sp3-scur');
+        const st = calcLedgerStats();
+        if (!st.isClear) setDraft.amount = setDraft.currency === 'JPY' ? String(st.absJpy) : st.absHkd.toFixed(1);
+        renderLedgerModal();
+        return;
+      }
+
+      if (t.closest('#sp3-btn-add-settle')) {
+        const amt = Number(document.getElementById('sp3-set-amt')?.value);
+        if (!amt || amt <= 0) { toast('請輸入還款金額', true); return; }
+        const note = (document.getElementById('sp3-set-note')?.value || '').trim() || (setDraft.currency === 'JPY' ? '日圓找數' : '港元找數');
+        store.ledger.txs.unshift({
+          id: 'tx_' + Date.now(), ts: Date.now(), type: 'settle',
+          title: note, currency: setDraft.currency, amount: amt, payer: setDraft.from
+        });
+        setDraft.amount = ''; setDraft.note = '';
+        saveStore(false);
+        renderLedgerModal();
+        toast('💸 已登記還款，結算已更新！');
+        return;
+      }
+
+      if (t.closest('#sp3-pool-in') || t.closest('#sp3-pool-out')) {
+        const isIn = !!t.closest('#sp3-pool-in');
+        const amt = Number(document.getElementById('sp3-pool-amt')?.value);
+        if (!amt || amt <= 0) { toast('請輸入日圓金額', true); return; }
+        const title = (document.getElementById('sp3-pool-title')?.value || '').trim() || (isIn ? '存入公費現金' : '公費支出');
+        store.ledger.txs.unshift({
+          id: 'tx_' + Date.now(), ts: Date.now(), type: isIn ? 'pool_in' : 'pool_out',
+          title, currency: 'JPY', amount: amt, payer: 'POOL'
+        });
+        saveStore(false);
+        renderLedgerModal();
+        toast(isIn ? '🪙 已存入公費現金池' : '🪙 已從公費池扣數');
+        return;
+      }
+
+      const delTx = t.closest('[data-sp3-del-tx]');
+      if (delTx) {
+        const id = delTx.getAttribute('data-sp3-del-tx');
+        store.ledger.txs = store.ledger.txs.filter(x => x.id !== id);
+        saveStore(false);
+        renderLedgerModal();
+        toast('🗑 已刪除該筆帳目');
+        return;
+      }
+    });
+
+    // 即時輸入綁定（避免打字失去焦點）
+    document.addEventListener('input', (e) => {
+      const t = e.target;
+      if (t.id === 'sp3-add-name') addDraft.name = t.value;
+      if (t.id === 'sp3-add-addr') addDraft.addr = t.value;
+      if (t.id === 'sp3-add-pay') addDraft.pay = t.value;
+      if (t.id === 'sp3-add-note') addDraft.note = t.value;
+      if (t.id === 'sp3-exp-title') expDraft.title = t.value;
+      if (t.id === 'sp3-exp-amt') {
+        expDraft.amount = t.value;
+        const n = Number(t.value) || 0;
+        const prev = document.getElementById('sp3-conv-prev');
+        if (prev) prev.textContent = n > 0 ? (expDraft.currency === 'JPY' ? ('≈ ' + fmtHKD(n * store.ledger.rate)) : ('≈ ' + fmtJPY(n / store.ledger.rate))) : '';
+      }
+      if (t.id === 'sp3-share-a') {
+        expDraft.shareA = t.value;
+        const tot = Number(expDraft.amount) || 0;
+        const a = Number(t.value) || 0;
+        if (tot > 0 && a <= tot) {
+          const b = Math.round((tot - a) * 100) / 100;
+          expDraft.shareB = String(b);
+          const bEl = document.getElementById('sp3-share-b');
+          if (bEl) bEl.value = expDraft.shareB;
+        }
+      }
+      if (t.id === 'sp3-share-b') expDraft.shareB = t.value;
+      if (t.id === 'sp3-set-amt') setDraft.amount = t.value;
+      if (t.id === 'sp3-set-note') setDraft.note = t.value;
+
+      const renId = t.getAttribute && t.getAttribute('data-sp3-rename-cat');
+      if (renId) {
+        const c = store.food.categories.find(x => x.id === renId);
+        if (c) { c.name = t.value.trim() || '未命名'; saveStore(false); enhanceFoodList(); }
+      }
+      if (t.id === 'sp3-batch-search') {
+        batchSearch = t.value;
+        const pos = t.selectionStart;
+        renderFoodModal();
+        const inp = document.getElementById('sp3-batch-search');
+        if (inp) { inp.focus(); try { inp.setSelectionRange(pos, pos); } catch (_) {} }
+      }
+    });
+
+    document.addEventListener('change', (e) => {
+      if (e.target.id === 'sp3-add-res') addDraft.res = e.target.value;
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') pullExtrasCloud(false);
+    });
+  }
+
+  function boot() {
+    loadStore();
+    injectUI();
+    updateLedgerBar();
+    bindEvents();
+
+    const listEl = document.getElementById('food-list') || document.getElementById('food-list-container');
+    if (listEl) {
+      foodObserver = new MutationObserver(() => enhanceFoodList());
+      enhanceFoodList();
+    }
+
+    // 啟動 Firebase 同步監聽（如有開啟雲端房間）
+    pullExtrasCloud(true);
+    syncTimer = setInterval(() => {
+      if (document.visibilityState !== 'hidden') pullExtrasCloud(false);
+    }, 4000);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(boot, 160));
+  else setTimeout(boot, 160);
+})();
+</script>
+<!-- ===== END SUPER PACK v3 ===== -->
 </body>
 </html>
