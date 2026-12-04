@@ -7043,5 +7043,961 @@
 })();
 </script>
 <!-- ===== END SUPER PACK v3 ===== -->
+  <!-- ===== UPGRADE PACK v4: Coin Locker 儲物櫃紀錄卡 + 美食一鍵加去行程 (自動同步 Firebase) ===== -->
+<style>
+  /* 頂部儲物櫃快捷條 */
+  .p4-locker-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: #ffffff; color: #0f172a;
+    border: 1px solid #cbd5e1; border-radius: 14px;
+    padding: 8px 12px; width: 100%; text-align: left;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+    transition: transform 0.12s ease;
+  }
+  .p4-locker-bar:active { transform: scale(0.985); }
+  .p4-locker-bar.active-storing {
+    background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+    border: 1.5px solid #f59e0b;
+  }
+  .p4-lk-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+  .p4-lk-ico {
+    width: 28px; height: 28px; border-radius: 9px; flex-shrink: 0;
+    background: #fef3c7; color: #b45309;
+    display: flex; align-items: center; justify-content: center; font-size: 14px;
+  }
+  .p4-lk-kicker { font-size: 10px; font-weight: 800; color: #64748b; }
+  .p4-locker-bar.active-storing .p4-lk-kicker { color: #b45309; }
+  .p4-lk-val {
+    font-size: 12px; font-weight: 900; color: #0f172a;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .p4-lk-pill {
+    flex-shrink: 0; font-size: 11px; font-weight: 900; padding: 5px 9px;
+    border-radius: 999px; background: #f1f5f9; color: #334155;
+  }
+  .p4-locker-bar.active-storing .p4-lk-pill { background: #d97706; color: #ffffff; }
+
+  /* 儲物櫃卡片與表單 */
+  .p4-lk-card {
+    background: #fffbeb; border: 1.5px solid #fcd34d;
+    border-radius: 15px; padding: 11px 12px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .p4-lk-card.retrieved {
+    background: #f8fafc; border: 1px solid #e2e8f0; opacity: 0.82;
+  }
+  .p4-lk-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  .p4-lk-station { font-size: 14px; font-weight: 900; color: #0f172a; }
+  .p4-lk-sub { font-size: 11px; font-weight: 700; color: #475569; margin-top: 2px; }
+  .p4-lk-grid {
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px;
+  }
+  .p4-lk-cell {
+    background: rgba(255, 255, 255, 0.85); border: 1px solid #fde68a;
+    border-radius: 10px; padding: 6px 8px;
+  }
+  .p4-lk-card.retrieved .p4-lk-cell { border-color: #e2e8f0; }
+  .p4-lk-clbl { font-size: 9px; font-weight: 800; color: #64748b; }
+  .p4-lk-cval { font-size: 13px; font-weight: 900; color: #0f172a; margin-top: 1px; word-break: break-all; }
+  .p4-lk-photo {
+    width: 100%; max-height: 150px; object-fit: cover;
+    border-radius: 11px; border: 1px solid #cbd5e1; cursor: pointer; display: block;
+  }
+  .p4-lk-countdown {
+    font-size: 11px; font-weight: 900; padding: 5px 9px; border-radius: 9px;
+    background: #fef3c7; color: #92400e; display: inline-flex; align-items: center; gap: 4px;
+  }
+  .p4-lk-countdown.urgent { background: #fee2e2; color: #dc2626; }
+  .p4-photo-label {
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 9px 11px; border-radius: 11px; font-size: 12px; font-weight: 800;
+    background: #eef2ff; color: #4338ca; border: 1.5px dashed #818cf8; cursor: pointer;
+  }
+
+  /* 餐廳卡「加去行程」按鈕 */
+  .p4-add-itin-btn {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 5px 9px; border-radius: 9px; font-size: 11px; font-weight: 900;
+    background: #eef2ff; color: #4338ca; border: 1px solid #c7d2fe;
+    cursor: pointer; transition: transform 0.12s ease;
+  }
+  .p4-add-itin-btn:active { transform: scale(0.95); }
+
+  /* 揀日數與餐次捷徑 */
+  .p4-day-grid {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+  }
+  .p4-day-opt {
+    padding: 8px 4px; border-radius: 11px; text-align: center;
+    font-size: 11px; font-weight: 900;
+    background: #f8fafc; color: #334155; border: 1px solid #cbd5e1;
+  }
+  .p4-day-opt.active {
+    background: #4f46e5; color: #ffffff; border-color: #4f46e5;
+  }
+  .p4-meal-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .p4-meal-chip {
+    padding: 5px 9px; border-radius: 999px; font-size: 11px; font-weight: 800;
+    background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1;
+  }
+  .p4-meal-chip.active { background: #0f172a; color: #ffffff; border-color: #0f172a; }
+
+  /* 插入到時間軸嘅美食卡片樣式 */
+  .p4-food-stop.p4-done .stop-card { opacity: 0.62; }
+  .p4-food-stop.p4-done .stop-title { text-decoration: line-through; }
+  .p4-stop-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  .p4-check-btn {
+    width: 28px; height: 28px; border-radius: 9px; flex-shrink: 0;
+    border: 2px solid #cbd5e1; background: #ffffff; color: #94a3b8;
+    display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 900;
+  }
+  .p4-food-stop.p4-done .p4-check-btn {
+    background: #059669; border-color: #059669; color: #ffffff;
+  }
+  .p4-del-btn {
+    width: 28px; height: 28px; border-radius: 9px; flex-shrink: 0;
+    border: 1px solid #fecaca; background: #fef2f2; color: #dc2626;
+    display: flex; align-items: center; justify-content: center; font-size: 11px;
+  }
+  .p4-stop-note {
+    font-size: 11px; color: #475569; margin-top: 4px; line-height: 1.45;
+    background: #f8fafc; padding: 6px 8px; border-radius: 9px; border: 1px solid #e2e8f0;
+  }
+
+  /* 儲物櫃相片全螢幕預覽 */
+  .p4-photo-viewer {
+    position: fixed; inset: 0; z-index: 140; background: rgba(2, 6, 23, 0.94);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 20px; gap: 12px;
+  }
+  .p4-photo-viewer img {
+    max-width: 100%; max-height: 82vh; object-fit: contain; border-radius: 12px;
+  }
+</style>
+
+<script>
+(function () {
+  'use strict';
+
+  const P4_KEY = 'jttd_pack4_data_v1';
+  const LIVE_CFG_KEY = 'jttd_live_sync_cfg_v1';
+  const CLIENT_ID_KEY = 'jttd_live_client_id_v1';
+  const BASE_STATE_KEY = 'japan_trip_trip_day_v1';
+
+  const MEAL_PRESETS = [
+    { id: 'bf', label: '🍳 早餐', time: '09:00' },
+    { id: 'ln', label: '🍜 午餐', time: '12:30' },
+    { id: 'tea', label: '☕ 下午茶', time: '15:00' },
+    { id: 'dn', label: '🍲 晚餐', time: '18:30' },
+    { id: 'sup', label: '🍢 宵夜', time: '21:30' }
+  ];
+
+  function defaultP4() {
+    return { updatedAt: 0, lockers: [], foodStops: [] };
+  }
+
+  let p4 = defaultP4();
+  let lockerFormOpen = false;
+  let lockerDraft = { station: '', exit: '', num: '', code: '', fee: '¥700', deadline: '', photo: '', note: '' };
+  let pickFoodDraft = null; // { name, addr, resLabel, dayIdx, mealLabel, time, note }
+
+  let timelineObs = null;
+  let foodObs = null;
+  let syncClientId = '';
+  let syncLastRoom = '';
+  let syncPushT = null;
+  let syncPushing = false;
+  let syncPulling = false;
+
+  function esc4(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&').replace(/</g, '<')
+      .replace(/>/g, '>').replace(/"/g, '"');
+  }
+
+  let p4ToastT = null;
+  function toast4(msg, warn) {
+    const el = document.getElementById('toast');
+    if (!el) return;
+    const ico = document.getElementById('toast-ico');
+    const txt = document.getElementById('toast-msg') || document.getElementById('toast-message');
+    if (ico) ico.textContent = warn ? '⚠️' : '✅';
+    if (txt) txt.textContent = msg;
+    el.classList.add('show');
+    el.classList.remove('opacity-0');
+    clearTimeout(p4ToastT);
+    p4ToastT = setTimeout(() => el.classList.remove('show'), 2600);
+  }
+
+  function getClientId() {
+    if (syncClientId) return syncClientId;
+    try { syncClientId = localStorage.getItem(CLIENT_ID_KEY) || ('p4_' + Date.now().toString(36)); }
+    catch (e) { syncClientId = 'p4_' + Math.random().toString(36).slice(2, 8); }
+    return syncClientId;
+  }
+
+  function getCityKey() {
+    return (document.getElementById('hdr-title')?.textContent || 'default').trim();
+  }
+
+  function getCurrentDayIdx() {
+    const tag = document.getElementById('hero-day-tag')?.textContent || '';
+    const m = tag.match(/Day\s*(\d+)|D(\d+)/i);
+    if (m) return Math.max(0, (parseInt(m[1] || m[2], 10) || 1) - 1);
+    try {
+      const b = JSON.parse(localStorage.getItem(BASE_STATE_KEY) || '{}');
+      if (typeof b.activeDayIdx === 'number') return b.activeDayIdx;
+    } catch (e) {}
+    return 0;
+  }
+
+  function getTotalDays() {
+    const btns = document.querySelectorAll('#day-tabs button, #day-strip button, .day-pill, .day-btn');
+    if (btns.length >= 2) return btns.length;
+    try {
+      const b = JSON.parse(localStorage.getItem(BASE_STATE_KEY) || '{}');
+      if (b.cityId === 'custom' && b.customCity?.days?.length) return b.customCity.days.length;
+      if (b.cityId === 'fukuoka') return 8;
+      if (b.cityId) return 5;
+    } catch (e) {}
+    return 8;
+  }
+
+  function loadP4() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(P4_KEY) || 'null');
+      if (raw && typeof raw === 'object') {
+        p4.updatedAt = Number(raw.updatedAt) || 0;
+        p4.lockers = Array.isArray(raw.lockers) ? raw.lockers : [];
+        p4.foodStops = Array.isArray(raw.foodStops) ? raw.foodStops : [];
+      }
+    } catch (e) { p4 = defaultP4(); }
+  }
+
+  function saveP4(fromRemote) {
+    if (!fromRemote) p4.updatedAt = Date.now();
+    try { localStorage.setItem(P4_KEY, JSON.stringify(p4)); }
+    catch (e) { toast4('本機空間不足，建議刪除舊儲物櫃相片', true); }
+    updateLockerBar();
+    renderStaysLockerSummary();
+    syncFoodStopsToTimeline();
+    if (!fromRemote) schedulePush4();
+  }
+
+  // ==================== Firebase 自動同步 (/rooms/<room>__pack4.json) ====================
+  function readLiveCfg() {
+    try {
+      const c = JSON.parse(localStorage.getItem(LIVE_CFG_KEY) || '{}');
+      if (c && c.enabled && c.url && c.room) return c;
+    } catch (e) {}
+    return null;
+  }
+
+  function getPack4Endpoint(cfg, sub) {
+    const base = cfg.url.replace(/\/+$/, '') + '/rooms/' + encodeURIComponent(cfg.room + '__pack4');
+    return sub ? (base + '/' + sub + '.json') : (base + '.json');
+  }
+
+  async function pushPack4() {
+    const cfg = readLiveCfg();
+    if (!cfg || syncPushing) return;
+    syncPushing = true;
+    try {
+      const bodyStr = JSON.stringify({
+        updatedAt: p4.updatedAt || Date.now(),
+        clientId: getClientId(),
+        lockers: p4.lockers,
+        foodStops: p4.foodStops
+      });
+      const opts = {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: bodyStr,
+        cache: 'no-store'
+      };
+      if (new Blob([bodyStr]).size < 55000) opts.keepalive = true;
+      await fetch(getPack4Endpoint(cfg) + '?_t=' + Date.now(), opts);
+    } catch (e) {
+    } finally {
+      syncPushing = false;
+    }
+  }
+
+  function schedulePush4() {
+    if (!readLiveCfg()) return;
+    clearTimeout(syncPushT);
+    syncPushT = setTimeout(pushPack4, 180);
+  }
+
+  async function pullPack4(forceFull) {
+    const cfg = readLiveCfg();
+    if (!cfg || syncPulling || syncPushing) return;
+    const rKey = cfg.url + '|' + cfg.room;
+    const roomChanged = rKey !== syncLastRoom;
+    syncLastRoom = rKey;
+
+    syncPulling = true;
+    try {
+      if (!forceFull && !roomChanged) {
+        const tr = await fetch(getPack4Endpoint(cfg, 'updatedAt') + '?_t=' + Date.now(), { cache: 'no-store' });
+        if (!tr.ok) return;
+        const rts = await tr.json();
+        if (typeof rts !== 'number' || rts <= p4.updatedAt) return;
+      }
+      const res = await fetch(getPack4Endpoint(cfg) + '?_t=' + Date.now(), { cache: 'no-store' });
+      if (!res.ok) return;
+      const remote = await res.json();
+      if (remote && remote.updatedAt) {
+        if (remote.clientId === getClientId() && !roomChanged) return;
+        if (remote.updatedAt > p4.updatedAt || roomChanged) {
+          p4.lockers = Array.isArray(remote.lockers) ? remote.lockers : [];
+          p4.foodStops = Array.isArray(remote.foodStops) ? remote.foodStops : [];
+          p4.updatedAt = Number(remote.updatedAt) || Date.now();
+          saveP4(true);
+          if (!document.getElementById('p4-locker-modal')?.classList.contains('hidden')) renderLockerModal();
+        }
+      } else if (p4.updatedAt > 0) {
+        pushPack4();
+      }
+    } catch (e) {
+    } finally {
+      syncPulling = false;
+    }
+  }
+
+  // ==================== PART 1: Coin Locker 儲物櫃紀錄卡 ====================
+  function formatCountdown(deadlineStr) {
+    if (!deadlineStr) return null;
+    const ts = new Date(deadlineStr).getTime();
+    if (isNaN(ts)) return null;
+    const diff = ts - Date.now();
+    const absMin = Math.round(Math.abs(diff) / 60000);
+    const hrs = Math.floor(absMin / 60);
+    const mins = absMin % 60;
+    const span = hrs > 0 ? (hrs + ' 小時 ' + mins + ' 分') : (mins + ' 分鐘');
+    if (diff <= 0) return { text: '🚨 已超過取件時限 ' + span, urgent: true };
+    return { text: '⏳ 距離取件時限仲剩 ' + span, urgent: diff < 60 * 60 * 1000 };
+  }
+
+  function formatDeadlinePretty(deadlineStr) {
+    if (!deadlineStr) return '未設定';
+    const d = new Date(deadlineStr);
+    if (isNaN(d.getTime())) return deadlineStr;
+    return (d.getMonth() + 1) + '/' + d.getDate() + ' ' +
+      String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  }
+
+  function compressLockerPhoto(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('讀取圖片失敗'));
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('圖片格式不支援'));
+        img.onload = () => {
+          const maxD = 880;
+          let w = img.width, h = img.height;
+          if (w > maxD || h > maxD) {
+            if (w >= h) { h = Math.round(h * (maxD / w)); w = maxD; }
+            else { w = Math.round(w * (maxD / h)); h = maxD; }
+          }
+          const c = document.createElement('canvas');
+          c.width = w; c.height = h;
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(c.toDataURL('image/jpeg', 0.65));
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function defaultDeadlineLocal() {
+    const d = new Date(Date.now() + 6 * 3600 * 1000);
+    const pad = n => String(n).padStart(2, '0');
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+
+  function updateLockerBar() {
+    const bar = document.getElementById('p4-locker-bar');
+    const kicker = document.getElementById('p4-lk-kicker');
+    const val = document.getElementById('p4-lk-val');
+    const pill = document.getElementById('p4-lk-pill');
+    if (!bar || !val) return;
+
+    const activeList = p4.lockers.filter(l => !l.retrieved);
+    if (activeList.length) {
+      const lk = activeList[0];
+      const cd = formatCountdown(lk.deadline);
+      bar.classList.add('active-storing');
+      kicker.textContent = '🟡 寄存中（' + activeList.length + ' 個儲物櫃）' + (cd ? ' · ' + cd.text : '');
+      val.textContent = lk.station + (lk.num ? (' · 櫃號 ' + lk.num) : '') + (lk.code ? (' · 密碼 ' + lk.code) : '');
+      pill.textContent = '查看 / 取件';
+    } else {
+      bar.classList.remove('active-storing');
+      kicker.textContent = 'Coin Locker 儲物櫃紀錄（車站出口・櫃號・密碼・相片）';
+      val.textContent = p4.lockers.length ? ('目前冇寄存中行李 · 已有 ' + p4.lockers.length + ' 筆歷史') : '寄存大喼時記低櫃號與密碼，唔怕搵唔返';
+      pill.textContent = '＋ 登記';
+    }
+  }
+
+  function renderStaysLockerSummary() {
+    const box = document.getElementById('p4-stays-locker-box');
+    if (!box) return;
+    const active = p4.lockers.filter(l => !l.retrieved);
+    box.innerHTML =
+      '<div class="card-header" style="margin-bottom:6px;"><div>' +
+        '<span class="badge badge-amber">車站寄存行李防迷路・支援雲端同步</span>' +
+        '<h2 class="card-title" style="margin-top:5px;">🧳 Coin Locker 儲物櫃紀錄</h2>' +
+      '</div><button type="button" class="btn btn-primary btn-sm" id="p4-open-locker-from-stays">＋ 登記／管理</button></div>' +
+      (active.length
+        ? active.map(lk =>
+            '<div style="background:#fffbeb;border:1px solid #fcd34d;border-radius:12px;padding:9px 11px;font-size:12px;margin-top:6px;">' +
+              '<div style="font-weight:900;color:#0f172a;">🟡 ' + esc4(lk.station) + (lk.exit ? '（' + esc4(lk.exit) + '）' : '') + '</div>' +
+              '<div style="font-size:11px;color:#475569;margin-top:3px;font-weight:700;">櫃號：<strong>' + esc4(lk.num || '未填') + '</strong> ｜ 密碼/方式：<strong>' + esc4(lk.code || '未填') + '</strong></div>' +
+            '</div>'
+          ).join('')
+        : '<div style="font-size:11px;color:#64748b;">目前冇寄存中嘅行李，點右上角按鈕即可隨時登記儲物櫃位置與影相留底。</div>');
+  }
+
+  function renderLockerModal() {
+    const box = document.getElementById('p4-locker-modal-box');
+    if (!box) return;
+
+    const formHtml = lockerFormOpen
+      ? '<div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:14px;padding:11px;display:flex;flex-direction:column;gap:8px;">' +
+          '<div style="font-size:12px;font-weight:900;color:#0f172a;">📝 登記新儲物櫃</div>' +
+          '<div class="opt-grid-2">' +
+            '<div><label class="memo-label">車站／商場 *</label><input id="p4-lk-station" class="field-input" type="text" value="' + esc4(lockerDraft.station) + '" placeholder="例：JR 博多站"></div>' +
+            '<div><label class="memo-label">出口／明顯地標</label><input id="p4-lk-exit" class="field-input" type="text" value="' + esc4(lockerDraft.exit) + '" placeholder="例：筑紫口 1F 便利店旁"></div>' +
+          '</div>' +
+          '<div class="opt-grid-2">' +
+            '<div><label class="memo-label">櫃號 *</label><input id="p4-lk-num" class="field-input" type="text" value="' + esc4(lockerDraft.num) + '" placeholder="例：B-14 / 302"></div>' +
+            '<div><label class="memo-label">密碼 / 開鎖方式</label><input id="p4-lk-code" class="field-input" type="text" value="' + esc4(lockerDraft.code) + '" placeholder="例：8492 / Suica拍卡"></div>' +
+          '</div>' +
+          '<div class="opt-grid-2">' +
+            '<div><label class="memo-label">最遲取件時間</label><input id="p4-lk-deadline" class="field-input" type="datetime-local" value="' + esc4(lockerDraft.deadline) + '"></div>' +
+            '<div><label class="memo-label">寄存費用</label><input id="p4-lk-fee" class="field-input" type="text" value="' + esc4(lockerDraft.fee) + '" placeholder="例：¥700"></div>' +
+          '</div>' +
+          '<div><label class="memo-label">其他備註（選填）</label><input id="p4-lk-note" class="field-input" type="text" value="' + esc4(lockerDraft.note) + '" placeholder="例：大喼28吋＋背囊，過凌晨00:00加收一日"></div>' +
+          '<label class="p4-photo-label" for="p4-lk-photo-input">' + (lockerDraft.photo ? '📷 已影相留底（點此更換相片）' : '📷 影低櫃位環境 / 密碼紙條（選填・同步旅伴）') + '</label>' +
+          '<input id="p4-lk-photo-input" type="file" accept="image/*" class="hidden">' +
+          (lockerDraft.photo ? '<img class="p4-lk-photo" src="' + lockerDraft.photo + '" data-p4-view-photo="' + esc4(lockerDraft.photo) + '" alt="預覽">' : '') +
+          '<div class="opt-grid-2">' +
+            '<button type="button" class="btn btn-soft btn-sm" id="p4-lk-cancel">取消</button>' +
+            '<button type="button" class="btn btn-primary btn-sm" id="p4-lk-save">✅ 儲存儲物櫃紀錄</button>' +
+          '</div>' +
+        '</div>'
+      : '<button type="button" class="btn btn-primary btn-full" id="p4-lk-open-form">＋ 登記新 Coin Locker 儲物櫃</button>';
+
+    const sorted = p4.lockers.slice().sort((a, b) => Number(!!a.retrieved) - Number(!!b.retrieved) || (b.ts || 0) - (a.ts || 0));
+    const listHtml = sorted.length
+      ? sorted.map(lk => {
+          const cd = !lk.retrieved ? formatCountdown(lk.deadline) : null;
+          return '<div class="p4-lk-card ' + (lk.retrieved ? 'retrieved' : '') + '">' +
+            '<div class="p4-lk-head">' +
+              '<div style="min-width:0;flex:1;">' +
+                '<div class="p4-lk-station">' + (lk.retrieved ? '✅ ' : '🟡 ') + esc4(lk.station) + '</div>' +
+                (lk.exit ? '<div class="p4-lk-sub">📍 ' + esc4(lk.exit) + '</div>' : '') +
+              '</div>' +
+              '<span class="badge ' + (lk.retrieved ? 'badge-slate' : 'badge-amber') + '">' + (lk.retrieved ? '已取件' : '寄存中') + '</span>' +
+            '</div>' +
+            (cd ? '<div class="p4-lk-countdown ' + (cd.urgent ? 'urgent' : '') + '">' + esc4(cd.text) + '</div>' : '') +
+            '<div class="p4-lk-grid">' +
+              '<div class="p4-lk-cell"><div class="p4-lk-clbl">櫃號</div><div class="p4-lk-cval">' + esc4(lk.num || '未填') + '</div></div>' +
+              '<div class="p4-lk-cell"><div class="p4-lk-clbl">密碼 / 開鎖方式</div><div class="p4-lk-cval">' + esc4(lk.code || '未填') + '</div></div>' +
+              '<div class="p4-lk-cell"><div class="p4-lk-clbl">最遲取件</div><div class="p4-lk-cval" style="font-size:11px;">' + esc4(formatDeadlinePretty(lk.deadline)) + '</div></div>' +
+              '<div class="p4-lk-cell"><div class="p4-lk-clbl">費用</div><div class="p4-lk-cval" style="font-size:12px;">' + esc4(lk.fee || '未填') + '</div></div>' +
+            '</div>' +
+            (lk.note ? '<div style="font-size:11px;color:#475569;font-weight:700;">📝 ' + esc4(lk.note) + '</div>' : '') +
+            (lk.photo ? '<img class="p4-lk-photo" src="' + lk.photo + '" data-p4-view-photo="' + esc4(lk.photo) + '" alt="儲物櫃相片">' : '') +
+            '<div style="display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;">' +
+              '<button type="button" class="btn ' + (lk.retrieved ? 'btn-outline' : 'btn-navy') + ' btn-sm" data-p4-toggle-lk="' + esc4(lk.id) + '">' + (lk.retrieved ? '↩️ 改回寄存中' : '✅ 標記已取回行李') + '</button>' +
+              '<button type="button" class="btn btn-danger-soft btn-sm" data-p4-del-lk="' + esc4(lk.id) + '">🗑 刪除</button>' +
+            '</div>' +
+          '</div>';
+        }).join('')
+      : '<div style="text-align:center;font-size:12px;color:#64748b;padding:18px;background:#f8fafc;border-radius:12px;border:1px dashed #cbd5e1;">暫時未有儲物櫃紀錄。寄存行李時記低出口、櫃號同影張環境相，返嚟一秒搵到！</div>';
+
+    box.innerHTML =
+      '<div class="modal-head">' +
+        '<div><h3 class="modal-title">🧳 Coin Locker 儲物櫃紀錄卡</h3>' +
+        '<div class="card-sub">支援影相留底＋取件倒數（已連線 Firebase 時自動同步旅伴）</div></div>' +
+        '<button type="button" class="modal-close" data-p4-close-lk="1">✕</button>' +
+      '</div>' +
+      formHtml +
+      '<div style="display:flex;flex-direction:column;gap:9px;">' + listHtml + '</div>';
+  }
+
+  // ==================== PART 2: 美食地圖「一鍵加入行程」 ====================
+  function enhanceFoodCardsWithAddBtn() {
+    const listEl = document.getElementById('food-list') || document.getElementById('food-list-container');
+    if (!listEl) return;
+    if (foodObs) foodObs.disconnect();
+    try {
+      listEl.querySelectorAll('.food-card').forEach(card => {
+        if (card.querySelector('.p4-add-itin-btn')) return;
+        const name = card.querySelector('.food-name')?.textContent?.trim() || '';
+        const addr = (card.querySelector('.food-addr')?.textContent || '').replace(/^📍\s*/, '').trim();
+        const resTxt = (card.querySelector('.sp3-res-wrap button, .fe-res-wrap button')?.textContent || '').trim();
+        if (!name) return;
+
+        let bar = card.querySelector('.sp3-card-bar') || card.querySelector('.fe-card-bar');
+        if (!bar) {
+          bar = document.createElement('div');
+          bar.className = 'sp3-card-bar';
+          bar.setAttribute('data-stop-prop', '1');
+          card.appendChild(bar);
+        }
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'p4-add-itin-btn';
+        btn.setAttribute('data-p4-add-food', '1');
+        btn.setAttribute('data-p4-fname', name);
+        btn.setAttribute('data-p4-faddr', addr);
+        btn.setAttribute('data-p4-fres', resTxt);
+        btn.textContent = '📅 加去行程';
+        bar.appendChild(btn);
+      });
+    } finally {
+      if (foodObs) foodObs.observe(listEl, { childList: true, subtree: true });
+    }
+  }
+
+  function renderAddToItinModal() {
+    const box = document.getElementById('p4-food-itin-box');
+    if (!box || !pickFoodDraft) return;
+    const totalDays = getTotalDays();
+    const dayBtns = [];
+    for (let i = 0; i < totalDays; i++) {
+      dayBtns.push(
+        '<button type="button" class="p4-day-opt ' + (pickFoodDraft.dayIdx === i ? 'active' : '') + '" data-p4-pick-day="' + i + '">Day ' + (i + 1) + '</button>'
+      );
+    }
+
+    box.innerHTML =
+      '<div class="modal-head">' +
+        '<div><h3 class="modal-title">📅 一鍵將餐廳加入行程</h3>' +
+        '<div class="card-sub">揀好第幾日同時間，會直接出現喺當日時間軸並同步旅伴</div></div>' +
+        '<button type="button" class="modal-close" data-p4-close-fi="1">✕</button>' +
+      '</div>' +
+      '<div style="background:#eef2ff;border:1px solid #c7d2fe;border-radius:12px;padding:9px 11px;">' +
+        '<div style="font-size:13px;font-weight:900;color:#1e1b4b;">🍽️ ' + esc4(pickFoodDraft.name) + '</div>' +
+        (pickFoodDraft.addr ? '<div style="font-size:11px;color:#475569;margin-top:2px;">📍 ' + esc4(pickFoodDraft.addr) + '</div>' : '') +
+      '</div>' +
+      '<div>' +
+        '<label class="memo-label">1. 排喺邊一日？</label>' +
+        '<div class="p4-day-grid">' + dayBtns.join('') + '</div>' +
+      '</div>' +
+      '<div>' +
+        '<label class="memo-label">2. 餐次捷徑（點按自動填時間）</label>' +
+        '<div class="p4-meal-chips">' +
+          MEAL_PRESETS.map(m =>
+            '<button type="button" class="p4-meal-chip ' + (pickFoodDraft.mealLabel === m.label ? 'active' : '') + '" data-p4-pick-meal="' + esc4(m.label) + '" data-p4-pick-time="' + m.time + '">' + m.label + ' ' + m.time + '</button>'
+          ).join('') +
+        '</div>' +
+      '</div>' +
+      '<div class="opt-grid-2">' +
+        '<div><label class="memo-label">3. 預計時間</label><input id="p4-fi-time" class="field-input" type="text" value="' + esc4(pickFoodDraft.time) + '" placeholder="例：18:30"></div>' +
+        '<div><label class="memo-label">標籤名稱</label><input id="p4-fi-meal" class="field-input" type="text" value="' + esc4(pickFoodDraft.mealLabel) + '" placeholder="例：🍲 晚餐"></div>' +
+      '</div>' +
+      '<div>' +
+        '<label class="memo-label">4. 備註（選填，可寫訂位編號或必點菜式）</label>' +
+        '<input id="p4-fi-note" class="field-input" type="text" value="' + esc4(pickFoodDraft.note) + '" placeholder="例：已預約 18:30 / 必點和牛盛合">' +
+      '</div>' +
+      '<div class="opt-grid-2">' +
+        '<button type="button" class="btn btn-outline btn-sm" id="p4-fi-save-stay">✅ 加入並留喺美食頁</button>' +
+        '<button type="button" class="btn btn-primary btn-sm" id="p4-fi-save-jump">🚀 加入並跳去睇行程</button>' +
+      '</div>';
+  }
+
+  function jumpToItineraryDay(dayIdx) {
+    // 切換至每日行程分頁
+    const itinTab = document.querySelector('[data-tab="itinerary"], #nav-itinerary, #tab-itinerary');
+    if (itinTab) itinTab.click();
+    setTimeout(() => {
+      const dayBtns = Array.from(document.querySelectorAll('#day-tabs button, #day-strip button, .day-pill, .day-btn'));
+      if (dayBtns[dayIdx]) dayBtns[dayIdx].click();
+      setTimeout(() => {
+        const listEl = document.getElementById('timeline-list');
+        if (listEl) listEl.lastElementChild?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 150);
+    }, 80);
+  }
+
+  function buildFoodStopNode(item) {
+    const wrap = document.createElement('div');
+    wrap.className = 'stop-item p4-food-stop' + (item.done ? ' p4-done' : '');
+    wrap.setAttribute('data-p4-stop', item.id);
+    const titlePrefix = item.mealLabel ? (item.mealLabel.replace(/^[^\u4e00-\u9fffA-Za-z0-9]+/, '').trim() + '：') : '';
+    const displayTitle = titlePrefix ? (titlePrefix + item.name) : item.name;
+
+    wrap.innerHTML =
+      '<div class="stop-card" style="border-left:4px solid #4f46e5;">' +
+        '<span style="display:none;" data-toggle-stop="' + esc4(item.id) + '"></span>' +
+        '<div class="p4-stop-head">' +
+          '<div style="min-width:0;flex:1;">' +
+            '<div class="stop-tags" style="margin-bottom:4px;display:flex;flex-wrap:wrap;gap:4px;">' +
+              '<span class="badge badge-indigo">' + esc4(item.mealLabel || '🍽️ 美食安排') + '</span>' +
+              (item.time ? '<span class="badge badge-slate">⏰ ' + esc4(item.time) + '</span>' : '') +
+              (item.resLabel ? '<span class="badge badge-amber">' + esc4(item.resLabel) + '</span>' : '') +
+            '</div>' +
+            '<div class="stop-title">' + esc4(displayTitle) + '</div>' +
+            (item.addr ? '<div style="font-size:11px;color:#64748b;margin-top:2px;">📍 ' + esc4(item.addr) + '</div>' : '') +
+            (item.note ? '<div class="p4-stop-note">📝 ' + esc4(item.note) + '</div>' : '') +
+          '</div>' +
+          '<div style="display:flex;gap:5px;flex-shrink:0;">' +
+            '<button type="button" class="p4-check-btn" data-p4-toggle-stop="' + esc4(item.id) + '" title="標記已食">✓</button>' +
+            '<button type="button" class="p4-del-btn" data-p4-del-stop="' + esc4(item.id) + '" title="移出當日行程">🗑</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+    return wrap;
+  }
+
+  function syncFoodStopsToTimeline() {
+    const listEl = document.getElementById('timeline-list');
+    if (!listEl) return;
+
+    const cityKey = getCityKey();
+    const dayIdx = getCurrentDayIdx();
+    const matching = p4.foodStops.filter(s => s.dayIdx === dayIdx && (!s.cityKey || s.cityKey === cityKey));
+    const matchIds = new Set(matching.map(s => s.id));
+
+    if (timelineObs) timelineObs.disconnect();
+    try {
+      // 移除唔屬於今日或已刪除嘅美食卡
+      listEl.querySelectorAll(':scope > .p4-food-stop').forEach(el => {
+        const id = el.getAttribute('data-p4-stop');
+        if (!matchIds.has(id)) el.remove();
+        else {
+          const item = matching.find(s => s.id === id);
+          if (item) el.classList.toggle('p4-done', !!item.done);
+        }
+      });
+
+      // 補上未渲染嘅今日美食卡（UPGRADE PACK v2 會自動補上拖曳、導航與憑證工具列）
+      matching.forEach(item => {
+        if (!listEl.querySelector(':scope > .p4-food-stop[data-p4-stop="' + item.id + '"]')) {
+          listEl.appendChild(buildFoodStopNode(item));
+        }
+      });
+    } finally {
+      if (timelineObs) timelineObs.observe(listEl, { childList: true });
+    }
+  }
+
+  // ==================== UI 注入 ====================
+  function injectPack4UI() {
+    const main = document.querySelector('.app-main') || document.querySelector('main');
+    if (main && !document.getElementById('p4-locker-bar')) {
+      const bar = document.createElement('button');
+      bar.id = 'p4-locker-bar';
+      bar.type = 'button';
+      bar.className = 'p4-locker-bar';
+      bar.innerHTML =
+        '<div class="p4-lk-left">' +
+          '<div class="p4-lk-ico">🧳</div>' +
+          '<div style="min-width:0;flex:1;">' +
+            '<div id="p4-lk-kicker" class="p4-lk-kicker">Coin Locker 儲物櫃紀錄</div>' +
+            '<div id="p4-lk-val" class="p4-lk-val">載入中...</div>' +
+          '</div>' +
+        '</div>' +
+        '<span id="p4-lk-pill" class="p4-lk-pill">＋ 登記</span>';
+
+      const ledgerBar = document.getElementById('sp3-ledger-bar');
+      const mtBar = document.getElementById('mt-switcher-bar');
+      if (ledgerBar) ledgerBar.insertAdjacentElement('afterend', bar);
+      else if (mtBar) mtBar.insertAdjacentElement('afterend', bar);
+      else main.insertBefore(bar, main.firstChild);
+    }
+
+    const staysTab = document.getElementById('tab-stays');
+    if (staysTab && !document.getElementById('p4-stays-locker-box')) {
+      const card = document.createElement('div');
+      card.id = 'p4-stays-locker-box';
+      card.className = 'card';
+      const vaultCard = document.getElementById('up-vault-card');
+      if (vaultCard) vaultCard.insertAdjacentElement('afterend', card);
+      else staysTab.insertBefore(card, staysTab.firstChild);
+    }
+
+    const host = document.querySelector('.app-shell') || document.body;
+    if (!document.getElementById('p4-locker-modal')) {
+      const lm = document.createElement('div');
+      lm.id = 'p4-locker-modal';
+      lm.className = 'modal-backdrop hidden';
+      lm.style.zIndex = '102';
+      lm.innerHTML = '<div id="p4-locker-modal-box" class="modal-box no-scrollbar"></div>';
+      host.appendChild(lm);
+    }
+    if (!document.getElementById('p4-food-itin-modal')) {
+      const fm = document.createElement('div');
+      fm.id = 'p4-food-itin-modal';
+      fm.className = 'modal-backdrop hidden';
+      fm.style.zIndex = '103';
+      fm.innerHTML = '<div id="p4-food-itin-box" class="modal-box no-scrollbar"></div>';
+      host.appendChild(fm);
+    }
+    if (!document.getElementById('p4-photo-viewer')) {
+      const pv = document.createElement('div');
+      pv.id = 'p4-photo-viewer';
+      pv.className = 'p4-photo-viewer hidden';
+      pv.innerHTML =
+        '<img id="p4-pv-img" alt="儲物櫃相片">' +
+        '<button type="button" class="btn btn-primary btn-sm" id="p4-pv-close">✕ 關閉相片</button>';
+      host.appendChild(pv);
+    }
+  }
+
+  // ==================== 事件綁定 ====================
+  function bindPack4Events() {
+    document.addEventListener('click', (e) => {
+      const t = e.target;
+
+      // --- 儲物櫃 ---
+      if (t.closest('#p4-locker-bar') || t.closest('#p4-open-locker-from-stays')) {
+        lockerFormOpen = (p4.lockers.filter(l => !l.retrieved).length === 0 && p4.lockers.length === 0);
+        if (lockerFormOpen && !lockerDraft.deadline) lockerDraft.deadline = defaultDeadlineLocal();
+        renderLockerModal();
+        document.getElementById('p4-locker-modal')?.classList.remove('hidden');
+        return;
+      }
+      if (t.closest('[data-p4-close-lk]')) {
+        document.getElementById('p4-locker-modal')?.classList.add('hidden');
+        return;
+      }
+      if (t.closest('#p4-lk-open-form')) {
+        lockerFormOpen = true;
+        lockerDraft = { station: '', exit: '', num: '', code: '', fee: '¥700', deadline: defaultDeadlineLocal(), photo: '', note: '' };
+        renderLockerModal();
+        return;
+      }
+      if (t.closest('#p4-lk-cancel')) {
+        lockerFormOpen = false;
+        renderLockerModal();
+        return;
+      }
+      if (t.closest('#p4-lk-save')) {
+        const station = (document.getElementById('p4-lk-station')?.value || '').trim();
+        const num = (document.getElementById('p4-lk-num')?.value || '').trim();
+        if (!station) { toast4('請輸入車站或商場名稱（例：JR 博多站）', true); return; }
+        p4.lockers.unshift({
+          id: 'lk_' + Date.now(),
+          ts: Date.now(),
+          station,
+          exit: (document.getElementById('p4-lk-exit')?.value || '').trim(),
+          num: num || '未填',
+          code: (document.getElementById('p4-lk-code')?.value || '').trim(),
+          fee: (document.getElementById('p4-lk-fee')?.value || '').trim(),
+          deadline: document.getElementById('p4-lk-deadline')?.value || '',
+          note: (document.getElementById('p4-lk-note')?.value || '').trim(),
+          photo: lockerDraft.photo || '',
+          retrieved: false
+        });
+        lockerFormOpen = false;
+        lockerDraft = { station: '', exit: '', num: '', code: '', fee: '¥700', deadline: '', photo: '', note: '' };
+        saveP4(false);
+        renderLockerModal();
+        toast4('🧳 已儲存儲物櫃紀錄！');
+        return;
+      }
+      const togLk = t.closest('[data-p4-toggle-lk]');
+      if (togLk) {
+        const lk = p4.lockers.find(x => x.id === togLk.getAttribute('data-p4-toggle-lk'));
+        if (lk) {
+          lk.retrieved = !lk.retrieved;
+          saveP4(false);
+          renderLockerModal();
+          toast4(lk.retrieved ? '✅ 已標記取回行李！' : '🟡 已改回寄存中狀態');
+        }
+        return;
+      }
+      const delLk = t.closest('[data-p4-del-lk]');
+      if (delLk) {
+        const id = delLk.getAttribute('data-p4-del-lk');
+        p4.lockers = p4.lockers.filter(x => x.id !== id);
+        saveP4(false);
+        renderLockerModal();
+        toast4('🗑 已刪除儲物櫃紀錄');
+        return;
+      }
+      const vp = t.closest('[data-p4-view-photo]');
+      if (vp) {
+        const img = document.getElementById('p4-pv-img');
+        if (img) img.src = vp.getAttribute('data-p4-view-photo');
+        document.getElementById('p4-photo-viewer')?.classList.remove('hidden');
+        return;
+      }
+      if (t.closest('#p4-pv-close') || t.id === 'p4-photo-viewer') {
+        document.getElementById('p4-photo-viewer')?.classList.add('hidden');
+        return;
+      }
+
+      // --- 美食一鍵加去行程 ---
+      const addFoodBtn = t.closest('[data-p4-add-food]');
+      if (addFoodBtn) {
+        e.stopPropagation();
+        const name = addFoodBtn.getAttribute('data-p4-fname') || '';
+        const addr = addFoodBtn.getAttribute('data-p4-faddr') || '';
+        const resLabel = addFoodBtn.getAttribute('data-p4-fres') || '';
+        pickFoodDraft = {
+          name, addr, resLabel,
+          dayIdx: getCurrentDayIdx(),
+          mealLabel: '🍲 晚餐',
+          time: '18:30',
+          note: ''
+        };
+        renderAddToItinModal();
+        document.getElementById('p4-food-itin-modal')?.classList.remove('hidden');
+        return;
+      }
+      if (t.closest('[data-p4-close-fi]')) {
+        document.getElementById('p4-food-itin-modal')?.classList.add('hidden');
+        return;
+      }
+      const pDay = t.closest('[data-p4-pick-day]');
+      if (pDay && pickFoodDraft) {
+        pickFoodDraft.dayIdx = parseInt(pDay.getAttribute('data-p4-pick-day'), 10) || 0;
+        renderAddToItinModal();
+        return;
+      }
+      const pMeal = t.closest('[data-p4-pick-meal]');
+      if (pMeal && pickFoodDraft) {
+        pickFoodDraft.mealLabel = pMeal.getAttribute('data-p4-pick-meal');
+        pickFoodDraft.time = pMeal.getAttribute('data-p4-pick-time');
+        renderAddToItinModal();
+        return;
+      }
+      if ((t.closest('#p4-fi-save-stay') || t.closest('#p4-fi-save-jump')) && pickFoodDraft) {
+        const shouldJump = !!t.closest('#p4-fi-save-jump');
+        const time = (document.getElementById('p4-fi-time')?.value || '').trim();
+        const mealLabel = (document.getElementById('p4-fi-meal')?.value || '').trim() || '🍽️ 美食安排';
+        const note = (document.getElementById('p4-fi-note')?.value || '').trim();
+        const targetDay = pickFoodDraft.dayIdx;
+
+        p4.foodStops.push({
+          id: 'p4f_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+          cityKey: getCityKey(),
+          dayIdx: targetDay,
+          name: pickFoodDraft.name,
+          addr: pickFoodDraft.addr,
+          resLabel: pickFoodDraft.resLabel,
+          mealLabel,
+          time,
+          note,
+          done: false
+        });
+        saveP4(false);
+        document.getElementById('p4-food-itin-modal')?.classList.add('hidden');
+        toast4('✅ 已將「' + pickFoodDraft.name + '」加入 Day ' + (targetDay + 1) + '！');
+        if (shouldJump) jumpToItineraryDay(targetDay);
+        return;
+      }
+
+      // 時間軸上嘅美食卡：剔完成 / 刪除
+      const togStop = t.closest('[data-p4-toggle-stop]');
+      if (togStop) {
+        e.stopPropagation();
+        const id = togStop.getAttribute('data-p4-toggle-stop');
+        const item = p4.foodStops.find(s => s.id === id);
+        if (item) {
+          item.done = !item.done;
+          saveP4(false);
+          toast4(item.done ? '✅ 已標記完成用餐！' : '↩️ 已取消完成標記');
+        }
+        return;
+      }
+      const delStop = t.closest('[data-p4-del-stop]');
+      if (delStop) {
+        e.stopPropagation();
+        const id = delStop.getAttribute('data-p4-del-stop');
+        p4.foodStops = p4.foodStops.filter(s => s.id !== id);
+        saveP4(false);
+        toast4('🗑 已從當日行程移出該餐廳');
+        return;
+      }
+    });
+
+    document.addEventListener('input', (e) => {
+      const t = e.target;
+      if (t.id === 'p4-lk-station') lockerDraft.station = t.value;
+      if (t.id === 'p4-lk-exit') lockerDraft.exit = t.value;
+      if (t.id === 'p4-lk-num') lockerDraft.num = t.value;
+      if (t.id === 'p4-lk-code') lockerDraft.code = t.value;
+      if (t.id === 'p4-lk-fee') lockerDraft.fee = t.value;
+      if (t.id === 'p4-lk-deadline') lockerDraft.deadline = t.value;
+      if (t.id === 'p4-lk-note') lockerDraft.note = t.value;
+      if (pickFoodDraft) {
+        if (t.id === 'p4-fi-time') pickFoodDraft.time = t.value;
+        if (t.id === 'p4-fi-meal') pickFoodDraft.mealLabel = t.value;
+        if (t.id === 'p4-fi-note') pickFoodDraft.note = t.value;
+      }
+    });
+
+    document.addEventListener('change', async (e) => {
+      if (e.target.id === 'p4-lk-photo-input') {
+        const f = e.target.files && e.target.files[0];
+        if (!f) return;
+        try {
+          toast4('📷 正在壓縮並儲存儲物櫃相片...');
+          lockerDraft.photo = await compressLockerPhoto(f);
+          renderLockerModal();
+          toast4('✅ 相片已加入！記得按下方儲存紀錄');
+        } catch (err) {
+          toast4('讀取相片失敗', true);
+        }
+        e.target.value = '';
+      }
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        updateLockerBar();
+        pullPack4(false);
+      }
+    });
+  }
+
+  function bootPack4() {
+    loadP4();
+    injectPack4UI();
+    updateLockerBar();
+    renderStaysLockerSummary();
+    bindPack4Events();
+
+    const tl = document.getElementById('timeline-list');
+    if (tl) {
+      timelineObs = new MutationObserver(() => syncFoodStopsToTimeline());
+      syncFoodStopsToTimeline();
+    }
+
+    const fl = document.getElementById('food-list') || document.getElementById('food-list-container');
+    if (fl) {
+      foodObs = new MutationObserver(() => enhanceFoodCardsWithAddBtn());
+      enhanceFoodCardsWithAddBtn();
+    }
+
+    // 監聽日數或城市切換（重新載入該日美食安排）
+    const dayTag = document.getElementById('hero-day-tag');
+    if (dayTag) {
+      new MutationObserver(() => syncFoodStopsToTimeline()).observe(dayTag, { childList: true, characterData: true, subtree: true });
+    }
+
+    pullPack4(true);
+    setInterval(() => {
+      updateLockerBar();
+      if (document.visibilityState !== 'hidden') pullPack4(false);
+    }, 4500);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(bootPack4, 200));
+  else setTimeout(bootPack4, 200);
+})();
+</script>
+<!-- ===== END UPGRADE PACK v4 ===== -->
 </body>
 </html>
