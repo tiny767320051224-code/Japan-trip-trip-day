@@ -4420,7 +4420,7 @@
 })();
 </script>
 <!-- ===== END UPGRADE PACK v2 ===== -->
-  <!-- ===== LIVE CLOUD SYNC MODULE (Firebase Realtime 雙向自動同步) ===== -->
+ <!-- ===== LIVE CLOUD SYNC MODULE v2 (iOS 主畫面 App 專修版) ===== -->
 <style>
   .ls-box {
     background: var(--indigo-50);
@@ -4464,13 +4464,17 @@
   const LIVE_CFG_KEY = 'jttd_live_sync_cfg_v1';
   const CLIENT_ID_KEY = 'jttd_live_client_id_v1';
 
+  const isStandalone = window.navigator.standalone === true ||
+    (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+
   let cfg = { url: '', room: '', enabled: false };
   let clientId = '';
-  let es = null;
-  let sseAlive = false;
   let pollTimer = null;
+  let dirtyTimer = null;
   let pushTimer = null;
   let isApplyingRemote = false;
+  let isPushing = false;
+  let isPulling = false;
   let lastSyncedAt = 0;
   let lastSnapshot = '';
   let pendingRemote = null;
@@ -4516,6 +4520,19 @@
     return clientId;
   }
 
+  function cleanDbUrl(raw) {
+    let u = String(raw || '').trim();
+    if (!u) return '';
+    if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+    u = u.replace(/\/+$/, '');
+    const m = u.match(/^(https?:\/\/[^/]+)/i);
+    return m ? m[1] : u;
+  }
+
+  function cleanRoom(raw) {
+    return String(raw || '').trim().replace(/[.#$\[\]\/\s]+/g, '_').slice(0, 48);
+  }
+
   function loadCfg() {
     try {
       const raw = JSON.parse(localStorage.getItem(LIVE_CFG_KEY) || '{}');
@@ -4528,30 +4545,15 @@
   }
 
   function saveCfg() {
-    try {
-      origSetItem.call(localStorage, LIVE_CFG_KEY, JSON.stringify(cfg));
-    } catch (e) {}
+    try { origSetItem.call(localStorage, LIVE_CFG_KEY, JSON.stringify(cfg)); }
+    catch (e) {}
   }
 
-  function cleanDbUrl(raw) {
-    let u = String(raw || '').trim();
-    if (!u) return '';
-    if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
-    u = u.replace(/\/+$/, '');
-    // 如果用戶不小心貼了 /rooms/... 或 .json，自動截回主機根網址
-    const m = u.match(/^(https?:\/\/[^/]+)/i);
-    return m ? m[1] : u;
+  function getEndpoint(subpath) {
+    const base = cfg.url + '/rooms/' + encodeURIComponent(cfg.room);
+    return subpath ? (base + '/' + subpath + '.json') : (base + '.json');
   }
 
-  function cleanRoom(raw) {
-    return String(raw || '').trim().replace(/[.#$\[\]\/\s]+/g, '_').slice(0, 48);
-  }
-
-  function getEndpoint() {
-    return cfg.url + '/rooms/' + encodeURIComponent(cfg.room) + '.json';
-  }
-
-  // 只擷取行程／拖曳／收藏／清單等共用資料（不包含本機私隱酒店單號備忘與目前瀏覽分頁）
   function getSyncableData() {
     let base = {};
     try { base = JSON.parse(localStorage.getItem(BASE_STATE_KEY) || '{}'); } catch (e) {}
@@ -4578,7 +4580,7 @@
     catch (e) { return ''; }
   }
 
-  // ---------- UI 更新 ----------
+  // ---------- UI ----------
   function setSyncStatus(mode, text) {
     const badge = document.getElementById('ls-status-badge');
     const hdrBtn = document.querySelector('[data-open="sync-modal"]');
@@ -4594,9 +4596,18 @@
       else if (mode === 'err') hdrBtn.textContent = '⚠️ 同步異常';
       else hdrBtn.textContent = '🔗 旅伴同步';
     }
-    if (activePanel) {
-      activePanel.classList.toggle('hidden', !cfg.enabled);
-    }
+    if (activePanel) activePanel.classList.toggle('hidden', !cfg.enabled);
+  }
+
+  function updateLastTimeLabel(prefix) {
+    const el = document.getElementById('ls-last-time');
+    if (!el) return;
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    const ss = String(now.getSeconds()).padStart(2, '0');
+    const envTag = isStandalone ? '📱 主畫面 App' : '🌐 瀏覽器';
+    el.textContent = envTag + ' · ' + prefix + '（' + hh + ':' + mm + ':' + ss + '）';
   }
 
   function injectLiveSyncUI() {
@@ -4609,27 +4620,32 @@
     panel.className = 'ls-box';
     panel.innerHTML =
       '<div class="ls-head">' +
-        '<span class="ls-title">☁️ 雲端即時雙向同步（Firebase）</span>' +
+        '<span class="ls-title">☁️ 雲端即時雙向同步 v2</span>' +
         '<span id="ls-status-badge" class="ls-status">未連線</span>' +
       '</div>' +
-      '<p class="ls-note">設定只存於本機（唔會寫入 GitHub）。連線後你或旅伴改任何行程、次序、備忘或清單，對方都會自動同步！</p>' +
+      '<p class="ls-note">已針對 iPhone 主畫面 App 優化即時上傳與防快取同步（設定只存本機，唔會寫入 GitHub）。</p>' +
       '<div>' +
         '<label class="memo-label" for="ls-db-url">1. Firebase 資料庫網址</label>' +
         '<input id="ls-db-url" class="field-input" type="url" placeholder="https://xxxx-default-rtdb.asia-southeast1.firebasedatabase.app">' +
       '</div>' +
       '<div>' +
-        '<label class="memo-label" for="ls-room-code">2. 專屬房間密碼（自訂一串難估代號）</label>' +
+        '<label class="memo-label" for="ls-room-code">2. 專屬房間密碼（需與另一部機完全相同）</label>' +
         '<input id="ls-room-code" class="field-input" type="text" placeholder="例：fuk2027-secret88">' +
       '</div>' +
       '<button id="ls-btn-connect" type="button" class="btn btn-primary btn-full">🔗 連線並開啟即時自動同步</button>' +
       '<div id="ls-connected-actions" class="hidden" style="display:flex;flex-direction:column;gap:7px;">' +
-        '<button id="ls-btn-invite" type="button" class="btn btn-navy btn-full">📤 複製雙向同步邀請連結畀旅伴</button>' +
+        '<div class="opt-grid-2">' +
+          '<button id="ls-btn-sync-now" type="button" class="btn btn-teal btn-sm">🔄 立即雙向同步</button>' +
+          '<button id="ls-btn-invite" type="button" class="btn btn-navy btn-sm">📤 邀請連結</button>' +
+        '</div>' +
         '<div class="opt-grid-2">' +
           '<button id="ls-btn-force-push" type="button" class="btn btn-outline btn-sm">⬆️ 以本機覆蓋雲端</button>' +
-          '<button id="ls-btn-disconnect" type="button" class="btn btn-danger-soft btn-sm">🔌 中斷雲端同步</button>' +
+          '<button id="ls-btn-disconnect" type="button" class="btn btn-danger-soft btn-sm">🔌 中斷同步</button>' +
         '</div>' +
       '</div>' +
-      '<div id="ls-last-time" style="font-size:10px;color:var(--slate-500);font-weight:700;"></div>';
+      '<div id="ls-last-time" style="font-size:10px;color:var(--slate-500);font-weight:700;">' +
+        (isStandalone ? '📱 主畫面 App 模式 (v2)' : '🌐 瀏覽器模式 (v2)') +
+      '</div>';
 
     const hr = document.createElement('hr');
     hr.className = 'ls-divider';
@@ -4641,33 +4657,22 @@
     panel.insertAdjacentElement('afterend', hr);
     hr.insertAdjacentElement('afterend', legacyLabel);
 
-    syncInputsFromCfg();
-  }
-
-  function syncInputsFromCfg() {
     const uEl = document.getElementById('ls-db-url');
     const rEl = document.getElementById('ls-room-code');
     if (uEl && !uEl.value) uEl.value = cfg.url || '';
     if (rEl && !rEl.value) rEl.value = cfg.room || '';
   }
 
-  function updateLastTimeLabel(prefix) {
-    const el = document.getElementById('ls-last-time');
-    if (!el) return;
-    const now = new Date();
-    const hh = String(now.getHours()).padStart(2, '0');
-    const mm = String(now.getMinutes()).padStart(2, '0');
-    const ss = String(now.getSeconds()).padStart(2, '0');
-    el.textContent = prefix + '（' + hh + ':' + mm + ':' + ss + '）';
-  }
-
-  // ---------- 雲端讀寫與即時套用 ----------
+  // ---------- 雲端同步引擎（無快取 + 防凍結） ----------
   function applyRemoteData(payload, isInitial) {
     if (!payload || !payload.baseState) return;
-    if (payload.clientId === getClientId()) return;
-    if (payload.updatedAt && payload.updatedAt <= lastSyncedAt) return;
+    const remoteTs = Number(payload.updatedAt) || 0;
+    if (payload.clientId === getClientId()) {
+      if (remoteTs > lastSyncedAt) lastSyncedAt = remoteTs;
+      return;
+    }
+    if (!isInitial && remoteTs && remoteTs <= lastSyncedAt) return;
 
-    // 若用戶正打開輸入視窗（例如新增行程或寫備忘），暫存至關閉視窗後再套用，避免打斷輸入
     const editingOpen = ['add-stop-modal', 'note-modal', 'wizard-modal'].some(id => {
       const m = document.getElementById(id);
       return m && !m.classList.contains('hidden');
@@ -4696,18 +4701,21 @@
         if (wasOpen && syncModal) syncModal.classList.remove('hidden');
       }
 
-      lastSyncedAt = Number(payload.updatedAt) || Date.now();
+      lastSyncedAt = remoteTs || Date.now();
       lastSnapshot = computeSnapshot();
-      updateLastTimeLabel('🔄 已接收旅伴最新同步');
+      updateLastTimeLabel('🔄 已接收雲端更新');
       toastL(isInitial ? '☁️ 已載入雲端最新行程！' : '🔄 旅伴更新咗行程，已自動同步！');
     } finally {
-      setTimeout(() => { isApplyingRemote = false; }, 180);
+      setTimeout(() => {
+        isApplyingRemote = false;
+        lastSnapshot = computeSnapshot();
+      }, 250);
     }
   }
 
   async function pushToCloud(force) {
     if (!cfg.enabled || !cfg.url || !cfg.room) return false;
-    if (isApplyingRemote && !force) return false;
+    if ((isApplyingRemote || isPushing) && !force) return false;
 
     const data = getSyncableData();
     const snap = JSON.stringify(data);
@@ -4719,62 +4727,81 @@
       baseState: data.baseState,
       stopOrder: data.stopOrder
     };
+    const bodyStr = JSON.stringify(body);
+    const useKeepalive = (new Blob([bodyStr]).size < 55000);
 
+    isPushing = true;
     try {
-      const res = await fetch(getEndpoint(), {
+      const res = await fetch(getEndpoint() + '?_t=' + Date.now(), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
+        body: bodyStr,
+        cache: 'no-store',
+        keepalive: useKeepalive
       });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       lastSyncedAt = body.updatedAt;
       lastSnapshot = snap;
       setSyncStatus('on', '🟢 即時同步中');
-      updateLastTimeLabel('⬆️ 已自動同步上雲端');
+      updateLastTimeLabel('⬆️ 已自動上傳');
       return true;
     } catch (e) {
       setSyncStatus('err', '⚠️ 上傳失敗 (' + (e.message || '網絡錯誤') + ')');
+      updateLastTimeLabel('❌ 上傳失敗：' + (e.message || '網絡錯誤'));
       return false;
+    } finally {
+      isPushing = false;
     }
   }
 
-  function schedulePush() {
+  function schedulePush(delayMs) {
     if (!cfg.enabled || isApplyingRemote) return;
     clearTimeout(pushTimer);
-    pushTimer = setTimeout(() => pushToCloud(false), 750);
+    pushTimer = setTimeout(() => pushToCloud(false), delayMs != null ? delayMs : 80);
   }
 
   async function pullFromCloud(isInitial) {
-    if (!cfg.enabled || !cfg.url || !cfg.room) return null;
+    if (!cfg.enabled || !cfg.url || !cfg.room || isPulling || isPushing) return null;
+    isPulling = true;
     try {
-      const res = await fetch(getEndpoint());
+      // 非首次拉取：先檢查僅 15 Bytes 嘅 updatedAt，有新版本先下載整份，慳電又防 iOS 快取
+      if (!isInitial) {
+        const tsRes = await fetch(getEndpoint('updatedAt') + '?_t=' + Date.now(), { cache: 'no-store' });
+        if (!tsRes.ok) throw new Error('HTTP ' + tsRes.status);
+        const remoteTs = await tsRes.json();
+        setSyncStatus('on', '🟢 即時同步中');
+        if (typeof remoteTs === 'number' && remoteTs <= lastSyncedAt) return null;
+      }
+
+      const res = await fetch(getEndpoint() + '?_t=' + Date.now(), { cache: 'no-store' });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
       setSyncStatus('on', '🟢 即時同步中');
+
       if (data && data.baseState) {
         applyRemoteData(data, isInitial);
       } else if (isInitial) {
-        // 雲端房間是空的 -> 自動將本機現有行程推上去成為初始版本
         const ok = await pushToCloud(true);
         if (ok) toastL('☁️ 雲端房間已建立，已上傳你嘅行程！');
       }
       return data;
     } catch (e) {
-      setSyncStatus('err', '⚠️ 連線失敗 (' + (e.message || '請檢查網址與規則') + ')');
-      if (isInitial) toastL('連線 Firebase 失敗，請檢查資料庫網址同 Rules 規則', true);
+      setSyncStatus('err', '⚠️ 連線失敗 (' + (e.message || '網絡錯誤') + ')');
+      updateLastTimeLabel('❌ 讀取失敗：' + (e.message || '網絡錯誤'));
+      if (isInitial) toastL('連線 Firebase 失敗，請檢查網址與規則', true);
       return null;
+    } finally {
+      isPulling = false;
     }
   }
 
-  function stopRealtime() {
-    if (es) { try { es.close(); } catch (e) {} es = null; }
-    sseAlive = false;
-    clearInterval(pollTimer);
-    pollTimer = null;
+  function stopSyncLoops() {
+    clearInterval(pollTimer); pollTimer = null;
+    clearInterval(dirtyTimer); dirtyTimer = null;
   }
 
-  function startRealtime(isInitial) {
-    stopRealtime();
+  function startSyncLoops(isInitial) {
+    stopSyncLoops();
     if (!cfg.enabled || !cfg.url || !cfg.room) {
       setSyncStatus('off', '未連線');
       return;
@@ -4782,57 +4809,38 @@
     setSyncStatus('off', '⏳ 連線中...');
     lastSnapshot = computeSnapshot();
 
-    // 1. 先拉取一次（空房就推上去，有資料就同步落嚟）
     pullFromCloud(isInitial).then(() => {
       if (!cfg.enabled) return;
 
-      // 2. 開啟 Firebase 原生 SSE 即時監聽（對方改完 ~1 秒即時收到）
-      if (typeof EventSource !== 'undefined') {
-        try {
-          es = new EventSource(getEndpoint());
-          es.addEventListener('open', () => {
-            sseAlive = true;
-            setSyncStatus('on', '🟢 即時同步中');
-          });
-          es.addEventListener('put', (e) => {
-            try {
-              const msg = JSON.parse(e.data);
-              if (msg && msg.path === '/' && msg.data && msg.data.baseState) {
-                applyRemoteData(msg.data, false);
-              }
-            } catch (_) {}
-          });
-          es.addEventListener('error', () => {
-            sseAlive = false;
-          });
-        } catch (e) {
-          sseAlive = false;
-        }
-      }
-
-      // 3. 備援定時檢查（若手機背景暫停 SSE，切返 App 時仍保證同步）
+      // 每 3.5 秒防快取檢查雲端有冇更新（比 SSE 喺 iPhone 主畫面 App 穩定得多）
       pollTimer = setInterval(() => {
-        if (document.visibilityState === 'visible' && !sseAlive && cfg.enabled) {
+        if (cfg.enabled && document.visibilityState !== 'hidden') {
           pullFromCloud(false);
         }
-      }, 6000);
+      }, 3500);
+
+      // 每 1.2 秒本機差異安全檢查（就算 iOS 獨立 App 繞過 localStorage Hook 都會即時補傳）
+      dirtyTimer = setInterval(() => {
+        if (cfg.enabled && !isApplyingRemote && !isPushing) {
+          const snap = computeSnapshot();
+          if (snap !== lastSnapshot) pushToCloud(false);
+        }
+      }, 1200);
     });
   }
 
-  // ---------- 偵測本機改動 ----------
   function hookLocalStorageChanges() {
     Storage.prototype.setItem = function (key, value) {
       origSetItem.call(this, key, value);
       if (this === window.localStorage && !isApplyingRemote && cfg.enabled) {
         if (key === BASE_STATE_KEY || key === ORDER_KEY) {
           const snap = computeSnapshot();
-          if (snap !== lastSnapshot) schedulePush();
+          if (snap !== lastSnapshot) schedulePush(80);
         }
       }
     };
   }
 
-  // ---------- 旅伴一鍵邀請連結 (#live=...) ----------
   function buildInviteUrl() {
     const payload = JSON.stringify({ u: cfg.url, r: cfg.room });
     const b64 = window.btoa(unescape(encodeURIComponent(payload)));
@@ -4854,7 +4862,7 @@
       const rEl = document.getElementById('ls-room-code');
       if (uEl) uEl.value = u;
       if (rEl) rEl.value = r;
-      startRealtime(true);
+      startSyncLoops(true);
       return true;
     } catch (e) {
       toastL('雙向同步邀請連結格式無效', true);
@@ -4862,28 +4870,45 @@
     }
   }
 
-  // ---------- 事件綁定 ----------
   function bindLiveEvents() {
+    const SAVE_SELECTORS = [
+      '#btn-save-stop-note', '#btn-save-new-stop', '#btn-confirm-swap',
+      '#btn-add-check', '#btn-apply-prefs', '[data-toggle-stop]',
+      '[data-del-stop]', '[data-fav-food]', '[data-toggle-check]',
+      '[data-del-check]', '[data-up-move]'
+    ].join(',');
+
     document.addEventListener('click', async (e) => {
       const t = e.target;
+
+      // 雙重保險：偵測到任何修改行程／備忘／清單按鈕，100ms 後即時檢查並推送
+      if (cfg.enabled && !isApplyingRemote && t.closest(SAVE_SELECTORS)) {
+        setTimeout(() => pushToCloud(false), 100);
+      }
 
       if (t.closest('#ls-btn-connect')) {
         const u = cleanDbUrl(document.getElementById('ls-db-url')?.value);
         const r = cleanRoom(document.getElementById('ls-room-code')?.value);
         if (!u || !/firebase/i.test(u)) {
-          toastL('請輸入正確嘅 Firebase 資料庫網址（以 firebasedatabase.app 結尾）', true);
-          return;
+          toastL('請輸入正確嘅 Firebase 資料庫網址', true); return;
         }
         if (!r || r.length < 4) {
-          toastL('請輸入最少 4 個字元嘅專屬房間密碼', true);
-          return;
+          toastL('請輸入最少 4 個字元嘅房間密碼', true); return;
         }
         cfg = { url: u, room: r, enabled: true };
         saveCfg();
         document.getElementById('ls-db-url').value = u;
         document.getElementById('ls-room-code').value = r;
         lastSyncedAt = 0;
-        startRealtime(true);
+        startSyncLoops(true);
+        return;
+      }
+
+      if (t.closest('#ls-btn-sync-now')) {
+        if (!cfg.enabled) return;
+        toastL('🔄 正在即時雙向同步...');
+        const pushed = await pushToCloud(false);
+        if (!pushed) await pullFromCloud(true);
         return;
       }
 
@@ -4891,33 +4916,29 @@
         if (!cfg.enabled) { toastL('請先連線雲端房間', true); return; }
         const url = buildInviteUrl();
         if (navigator.share) {
-          navigator.share({
-            title: 'Trip Trip Day 即時雙向同步邀請',
-            text: '點開呢條連結就會自動連線我哋嘅即時同步行程，兩邊改都會自動更新！',
-            url
-          }).catch(() => copyL(url, '📤 已複製雙向同步邀請連結，直接 WhatsApp 畀旅伴！'));
+          navigator.share({ title: 'Trip Trip Day 即時雙向同步', text: '點開即可連線雙向即時同步行程！', url })
+            .catch(() => copyL(url, '📤 已複製邀請連結！'));
         } else {
-          copyL(url, '📤 已複製雙向同步邀請連結，直接 WhatsApp 畀旅伴！');
+          copyL(url, '📤 已複製邀請連結！');
         }
         return;
       }
 
       if (t.closest('#ls-btn-force-push')) {
         const ok = await pushToCloud(true);
-        if (ok) toastL('⬆️ 已強制將你部機嘅最新行程同步上雲端！');
+        if (ok) toastL('⬆️ 已強制將本機行程覆蓋上雲端！');
         return;
       }
 
       if (t.closest('#ls-btn-disconnect')) {
         cfg.enabled = false;
         saveCfg();
-        stopRealtime();
+        stopSyncLoops();
         setSyncStatus('off', '未連線');
-        toastL('已中斷雲端自動同步（本機資料保留）');
+        toastL('已中斷雲端同步');
         return;
       }
 
-      // 關閉輸入視窗時若有暫存的旅伴更新，立即補套用
       if (pendingRemote && (t.closest('[data-close]') || t.classList.contains('modal-backdrop'))) {
         setTimeout(() => {
           if (pendingRemote) {
@@ -4928,11 +4949,16 @@
       }
     });
 
-    // 從其他 App 切返嚟時，即刻檢查有冇新改動
+    // 切走 App 或鎖屏前即刻推送未傳嘅改動；返到 App 時即刻拉取
+    const flushBeforeHide = () => { if (cfg.enabled && !isApplyingRemote) pushToCloud(false); };
+    const syncOnResume = () => { if (cfg.enabled) pullFromCloud(false); };
+
+    window.addEventListener('pagehide', flushBeforeHide);
+    window.addEventListener('pageshow', syncOnResume);
+    window.addEventListener('focus', syncOnResume);
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && cfg.enabled) {
-        pullFromCloud(false);
-      }
+      if (document.visibilityState === 'hidden') flushBeforeHide();
+      else syncOnResume();
     });
   }
 
@@ -4943,19 +4969,16 @@
     injectLiveSyncUI();
     bindLiveEvents();
 
-    const joinedViaInvite = checkLiveInviteHash();
-    if (!joinedViaInvite && cfg.enabled) {
-      startRealtime(true);
-    } else if (!joinedViaInvite) {
-      setSyncStatus('off', '未連線');
-    }
+    const joined = checkLiveInviteHash();
+    if (!joined && cfg.enabled) startSyncLoops(true);
+    else if (!joined) setSyncStatus('off', '未連線');
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(bootLiveSync, 80));
   else setTimeout(bootLiveSync, 80);
 })();
 </script>
-<!-- ===== END LIVE CLOUD SYNC MODULE ===== -->
+<!-- ===== END LIVE CLOUD SYNC MODULE v2 ===== -->
   <!-- ===== MULTI-TRIP VAULT MODULE (多行程獨立存檔庫：方案一 / 方案二 / 多旅行互不覆蓋) ===== -->
 <style>
   .mt-bar {
