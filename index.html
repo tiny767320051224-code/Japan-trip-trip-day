@@ -7999,5 +7999,1234 @@
 })();
 </script>
 <!-- ===== END UPGRADE PACK v4 ===== -->
+  <!-- ===== UPGRADE PACK v5: 購物願望清單 + 分類執喼清單 + 必去標籤 + 路線串聯 + 鎖屏行程圖 (自動同步 Firebase) ===== -->
+<style>
+  /* 頂部雙格快捷按鈕列（購物清單 + 執喼清單，保持精簡唔佔位） */
+  .p5-quick-grid {
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; width: 100%;
+  }
+  .p5-qbtn {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    background: #ffffff; border: 1px solid #e2e8f0; border-radius: 13px;
+    padding: 8px 10px; text-align: left; width: 100%;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+    transition: transform 0.12s ease;
+  }
+  .p5-qbtn:active { transform: scale(0.975); }
+  .p5-qbtn-l { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .p5-qbtn-ico {
+    width: 28px; height: 28px; border-radius: 9px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center; font-size: 14px;
+  }
+  .p5-qbtn-ico.shop { background: #fdf2f8; color: #db2777; }
+  .p5-qbtn-ico.pack { background: #ecfdf5; color: #059669; }
+  .p5-qbtn-title { font-size: 12px; font-weight: 900; color: #0f172a; line-height: 1.2; }
+  .p5-qbtn-sub {
+    font-size: 10px; font-weight: 700; color: #64748b; margin-top: 1px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+
+  /* 每日行程頂部快捷列：串聯路線 + 匯出鎖屏圖 */
+  .p5-itin-tools {
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px;
+    margin-bottom: 10px;
+  }
+  .p5-itool-btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    padding: 8px 10px; border-radius: 12px; font-size: 11px; font-weight: 900;
+    border: 1px solid #cbd5e1; background: #ffffff; color: #0f172a;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.05);
+    transition: transform 0.12s ease;
+  }
+  .p5-itool-btn:active { transform: scale(0.97); }
+  .p5-itool-btn.route { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+  .p5-itool-btn.wall { background: #0f172a; color: #f8fafc; border-color: #0f172a; }
+
+  /* 景點卡「必去 / 心願 / 可飛」一按標籤 */
+  .p5-pri-row {
+    display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
+    margin-top: 6px;
+  }
+  .p5-pri-btn {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 3px 8px; border-radius: 999px; font-size: 10px; font-weight: 900;
+    border: 1px dashed #cbd5e1; background: #f8fafc; color: #64748b;
+    cursor: pointer; transition: transform 0.1s ease;
+  }
+  .p5-pri-btn:active { transform: scale(0.94); }
+  .p5-pri-btn.pri-must { background: #fef2f2; color: #dc2626; border: 1px solid #fca5a5; }
+  .p5-pri-btn.pri-a { background: #eef2ff; color: #4338ca; border: 1px solid #c7d2fe; }
+  .p5-pri-btn.pri-b { background: #fdf2f8; color: #be185d; border: 1px solid #fbcfe8; }
+  .p5-pri-btn.pri-skip { background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; }
+
+  /* 購物清單與執喼清單通用卡片樣式 */
+  .p5-chip-bar { display: flex; gap: 5px; overflow-x: auto; padding-bottom: 2px; }
+  .p5-chip {
+    flex-shrink: 0; padding: 5px 10px; border-radius: 999px; font-size: 11px; font-weight: 800;
+    background: #f1f5f9; color: #475569; border: 1px solid #e2e8f0;
+  }
+  .p5-chip.active { background: #0f172a; color: #ffffff; border-color: #0f172a; }
+  .p5-seg-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+  .p5-seg-btn {
+    padding: 7px 4px; border-radius: 10px; font-size: 11px; font-weight: 800;
+    background: #f8fafc; color: #475569; border: 1px solid #cbd5e1;
+  }
+  .p5-seg-btn.active { background: #fdf2f8; color: #be185d; border: 2px solid #ec4899; }
+  .p5-seg-btn.active-pack { background: #ecfdf5; color: #047857; border: 2px solid #10b981; }
+
+  .p5-item-card {
+    background: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px;
+    padding: 10px 11px; display: flex; flex-direction: column; gap: 7px;
+  }
+  .p5-item-card.done { background: #f8fafc; opacity: 0.68; }
+  .p5-item-card.done .p5-item-title { text-decoration: line-through; color: #64748b; }
+  .p5-item-top { display: flex; align-items: flex-start; gap: 9px; }
+  .p5-chk {
+    width: 22px; height: 22px; border-radius: 7px; flex-shrink: 0; margin-top: 1px;
+    border: 2px solid #cbd5e1; background: #ffffff; color: transparent;
+    display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 900;
+  }
+  .p5-item-card.done .p5-chk, .p5-pack-row.done .p5-chk {
+    background: #059669; border-color: #059669; color: #ffffff;
+  }
+  .p5-item-title { font-size: 13px; font-weight: 900; color: #0f172a; line-height: 1.3; }
+  .p5-item-thumb {
+    width: 58px; height: 58px; border-radius: 10px; object-fit: cover;
+    border: 1px solid #cbd5e1; flex-shrink: 0; cursor: pointer;
+  }
+
+  /* 執喼清單分組與進度條 */
+  .p5-prog-wrap {
+    background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 13px; padding: 9px 11px;
+  }
+  .p5-prog-track {
+    width: 100%; height: 8px; border-radius: 999px; background: #d1fae5; overflow: hidden; margin-top: 6px;
+  }
+  .p5-prog-fill {
+    height: 100%; background: linear-gradient(90deg, #10b981, #059669);
+    border-radius: 999px; transition: width 0.25s ease;
+  }
+  .p5-pack-cat {
+    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 14px;
+    padding: 9px 10px; display: flex; flex-direction: column; gap: 6px;
+  }
+  .p5-pack-cat-hd {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 12px; font-weight: 900; color: #0f172a;
+  }
+  .p5-pack-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 7px;
+    background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 7px 8px;
+  }
+  .p5-pack-row.done { background: #f8fafc; opacity: 0.65; }
+  .p5-pack-row.done .p5-pack-name { text-decoration: line-through; color: #64748b; }
+  .p5-pack-name { font-size: 12px; font-weight: 800; color: #0f172a; flex: 1; min-width: 0; }
+  .p5-owner-pill {
+    flex-shrink: 0; padding: 3px 7px; border-radius: 999px; font-size: 10px; font-weight: 800;
+    background: #eef2ff; color: #4338ca; border: 1px solid #c7d2fe;
+  }
+  .p5-owner-pill.b { background: #fdf2f8; color: #be185d; border-color: #fbcfe8; }
+  .p5-owner-pill.each { background: #f1f5f9; color: #475569; border-color: #cbd5e1; }
+
+  /* 路線串聯與鎖屏圖預覽 */
+  .p5-route-row {
+    display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
+    padding: 8px 10px; border-radius: 11px; background: #f8fafc; border: 1px solid #e2e8f0;
+  }
+  .p5-route-row.on { background: #eff6ff; border-color: #60a5fa; }
+  .p5-route-num {
+    width: 22px; height: 22px; border-radius: 999px; flex-shrink: 0;
+    background: #cbd5e1; color: #fff; font-size: 11px; font-weight: 900;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .p5-route-row.on .p5-route-num { background: #2563eb; }
+  .p5-wall-img {
+    width: 100%; max-height: 54vh; object-fit: contain;
+    border-radius: 16px; border: 2px solid #cbd5e1; background: #0f172a;
+    display: block; margin: 0 auto;
+  }
+  .p5-photo-pop {
+    position: fixed; inset: 0; z-index: 150; background: rgba(2, 6, 23, 0.94);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 20px; gap: 12px;
+  }
+  .p5-photo-pop img { max-width: 100%; max-height: 82vh; object-fit: contain; border-radius: 12px; }
+</style>
+
+<script>
+(function () {
+  'use strict';
+
+  const P5_KEY = 'jttd_pack5_data_v1';
+  const LIVE_CFG_KEY = 'jttd_live_sync_cfg_v1';
+  const CLIENT_ID_KEY = 'jttd_live_client_id_v1';
+  const SUPER_V3_KEY = 'jttd_super_v3_data';
+  const BASE_STATE_KEY = 'japan_trip_trip_day_v1';
+
+  const DEFAULT_PACK_CATS = [
+    { id: 'doc', name: '🪪 證件與財物' },
+    { id: 'carry', name: '🎒 手提隨身' },
+    { id: 'clothes', name: '🧥 衣物鞋襪' },
+    { id: 'tech', name: '🔌 電子與叉電' },
+    { id: 'care', name: '🧴 個人護理' }
+  ];
+
+  const DEFAULT_PACK_ITEMS = [
+    { id: 'pk_1', cat: 'doc', name: '護照（有效期6個月以上）', owner: 'EACH', done: false },
+    { id: 'pk_2', cat: 'doc', name: '日圓現金＋扣賬卡／信用卡', owner: 'EACH', done: false },
+    { id: 'pk_3', cat: 'doc', name: 'Visit Japan Web 截圖／酒店憑證', owner: 'EACH', done: false },
+    { id: 'pk_4', cat: 'carry', name: '尿袋（必須跟身手提）', owner: 'EACH', done: false },
+    { id: 'pk_5', cat: 'carry', name: '電話 SIM 卡 / eSIM 設定＋卡針', owner: 'EACH', done: false },
+    { id: 'pk_6', cat: 'carry', name: '環保摺疊購物袋（掃貨必備）', owner: 'A', done: false },
+    { id: 'pk_7', cat: 'clothes', name: '防風保暖外套＋發熱內衣', owner: 'EACH', done: false },
+    { id: 'pk_8', cat: 'clothes', name: '好行波鞋＋替換厚襪', owner: 'EACH', done: false },
+    { id: 'pk_9', cat: 'tech', name: '日本兩腳扁插頭／多孔拖板', owner: 'A', done: false },
+    { id: 'pk_10', cat: 'tech', name: '手機充電線（長線最方便）', owner: 'EACH', done: false },
+    { id: 'pk_11', cat: 'care', name: '潤唇膏＋保濕潤膚露（日本乾燥）', owner: 'B', done: false },
+    { id: 'pk_12', cat: 'care', name: '常備藥（腸胃藥、止痛藥、膠布）', owner: 'B', done: false }
+  ];
+
+  const PRI_ORDER = ['', 'must', 'a', 'b', 'skip'];
+
+  function defaultP5() {
+    return {
+      updatedAt: 0,
+      wishlist: [],
+      packCats: JSON.parse(JSON.stringify(DEFAULT_PACK_CATS)),
+      packItems: JSON.parse(JSON.stringify(DEFAULT_PACK_ITEMS)),
+      stopTags: {} // { stopKey: 'must' | 'a' | 'b' | 'skip' }
+    };
+  }
+
+  let p5 = defaultP5();
+  let wishFilter = 'all'; // 'all' | 'A' | 'B' | 'BOTH' | 'todo' | 'done'
+  let wishFormOpen = false;
+  let wishDraft = { name: '', who: 'B', place: '', note: '', photo: '' };
+
+  let packFilter = 'all'; // 'all' | 'todo' | 'A' | 'B'
+  let packNewCatOpen = false;
+  let packDraft = { cat: 'doc', name: '', owner: 'EACH' };
+
+  let routeDraft = []; // [{ title, query, selected }]
+  let wallDataUrl = '';
+  let wallBlob = null;
+
+  let tlObs = null;
+  let syncClientId = '';
+  let syncLastRoom = '';
+  let syncPushT = null;
+  let syncPushing = false;
+  let syncPulling = false;
+
+  function esc5(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&').replace(/</g, '<')
+      .replace(/>/g, '>').replace(/"/g, '"');
+  }
+
+  let p5ToastT = null;
+  function toast5(msg, warn) {
+    const el = document.getElementById('toast');
+    if (!el) return;
+    const ico = document.getElementById('toast-ico');
+    const txt = document.getElementById('toast-msg') || document.getElementById('toast-message');
+    if (ico) ico.textContent = warn ? '⚠️' : '✅';
+    if (txt) txt.textContent = msg;
+    el.classList.add('show');
+    el.classList.remove('opacity-0');
+    clearTimeout(p5ToastT);
+    p5ToastT = setTimeout(() => el.classList.remove('show'), 2500);
+  }
+
+  function getClientId() {
+    if (syncClientId) return syncClientId;
+    try { syncClientId = localStorage.getItem(CLIENT_ID_KEY) || ('p5_' + Date.now().toString(36)); }
+    catch (e) { syncClientId = 'p5_' + Math.random().toString(36).slice(2, 8); }
+    return syncClientId;
+  }
+
+  // 自動讀取你在記帳模組設定好的旅伴名稱
+  function getNames() {
+    try {
+      const v3 = JSON.parse(localStorage.getItem(SUPER_V3_KEY) || 'null');
+      if (v3 && v3.ledger) {
+        return {
+          a: (v3.ledger.nameA || 'A 同學').trim(),
+          b: (v3.ledger.nameB || 'B 同學').trim()
+        };
+      }
+    } catch (e) {}
+    return { a: 'A 同學', b: 'B 同學' };
+  }
+
+  function getCityHint() {
+    try {
+      const b = JSON.parse(localStorage.getItem(BASE_STATE_KEY) || '{}');
+      if (b.cityId === 'tokyo') return '東京';
+      if (b.cityId === 'kansai') return '大阪';
+      if (b.cityId === 'hokkaido') return '札幌';
+      if (b.cityId === 'custom' && b.customCity?.title) return b.customCity.title.split(' ')[0];
+    } catch (e) {}
+    return '福岡';
+  }
+
+  function loadP5() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(P5_KEY) || 'null');
+      const def = defaultP5();
+      if (raw && typeof raw === 'object') {
+        p5.updatedAt = Number(raw.updatedAt) || 0;
+        p5.wishlist = Array.isArray(raw.wishlist) ? raw.wishlist : [];
+        p5.packCats = (Array.isArray(raw.packCats) && raw.packCats.length) ? raw.packCats : def.packCats;
+        p5.packItems = Array.isArray(raw.packItems) ? raw.packItems : def.packItems;
+        p5.stopTags = (raw.stopTags && typeof raw.stopTags === 'object') ? raw.stopTags : {};
+      }
+    } catch (e) { p5 = defaultP5(); }
+  }
+
+  function saveP5(fromRemote) {
+    if (!fromRemote) p5.updatedAt = Date.now();
+    try { localStorage.setItem(P5_KEY, JSON.stringify(p5)); }
+    catch (e) { toast5('本機儲存空間接近上限，建議刪除舊參考圖', true); }
+    updateQuickBarCounts();
+    enhanceTimelinePriorityTags();
+    if (!fromRemote) schedulePush5();
+  }
+
+  // ==================== Firebase 自動同步 (/rooms/<room>__pack5.json) ====================
+  function readLiveCfg() {
+    try {
+      const c = JSON.parse(localStorage.getItem(LIVE_CFG_KEY) || '{}');
+      if (c && c.enabled && c.url && c.room) return c;
+    } catch (e) {}
+    return null;
+  }
+
+  function getPack5Endpoint(cfg, sub) {
+    const base = cfg.url.replace(/\/+$/, '') + '/rooms/' + encodeURIComponent(cfg.room + '__pack5');
+    return sub ? (base + '/' + sub + '.json') : (base + '.json');
+  }
+
+  async function pushPack5() {
+    const cfg = readLiveCfg();
+    if (!cfg || syncPushing) return;
+    syncPushing = true;
+    try {
+      const bodyStr = JSON.stringify({
+        updatedAt: p5.updatedAt || Date.now(),
+        clientId: getClientId(),
+        wishlist: p5.wishlist,
+        packCats: p5.packCats,
+        packItems: p5.packItems,
+        stopTags: p5.stopTags
+      });
+      const opts = {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: bodyStr,
+        cache: 'no-store'
+      };
+      if (new Blob([bodyStr]).size < 55000) opts.keepalive = true;
+      await fetch(getPack5Endpoint(cfg) + '?_t=' + Date.now(), opts);
+    } catch (e) {
+    } finally {
+      syncPushing = false;
+    }
+  }
+
+  function schedulePush5() {
+    if (!readLiveCfg()) return;
+    clearTimeout(syncPushT);
+    syncPushT = setTimeout(pushPack5, 180);
+  }
+
+  async function pullPack5(forceFull) {
+    const cfg = readLiveCfg();
+    if (!cfg || syncPulling || syncPushing) return;
+    const rKey = cfg.url + '|' + cfg.room;
+    const roomChanged = rKey !== syncLastRoom;
+    syncLastRoom = rKey;
+
+    syncPulling = true;
+    try {
+      if (!forceFull && !roomChanged) {
+        const tr = await fetch(getPack5Endpoint(cfg, 'updatedAt') + '?_t=' + Date.now(), { cache: 'no-store' });
+        if (!tr.ok) return;
+        const rts = await tr.json();
+        if (typeof rts !== 'number' || rts <= p5.updatedAt) return;
+      }
+      const res = await fetch(getPack5Endpoint(cfg) + '?_t=' + Date.now(), { cache: 'no-store' });
+      if (!res.ok) return;
+      const remote = await res.json();
+      if (remote && remote.updatedAt) {
+        if (remote.clientId === getClientId() && !roomChanged) return;
+        if (remote.updatedAt > p5.updatedAt || roomChanged) {
+          p5.wishlist = Array.isArray(remote.wishlist) ? remote.wishlist : [];
+          if (Array.isArray(remote.packCats) && remote.packCats.length) p5.packCats = remote.packCats;
+          if (Array.isArray(remote.packItems)) p5.packItems = remote.packItems;
+          p5.stopTags = (remote.stopTags && typeof remote.stopTags === 'object') ? remote.stopTags : {};
+          p5.updatedAt = Number(remote.updatedAt) || Date.now();
+          saveP5(true);
+          if (!document.getElementById('p5-wish-modal')?.classList.contains('hidden')) renderWishModal();
+          if (!document.getElementById('p5-pack-modal')?.classList.contains('hidden')) renderPackModal();
+        }
+      } else if (p5.updatedAt > 0) {
+        pushPack5();
+      }
+    } catch (e) {
+    } finally {
+      syncPulling = false;
+    }
+  }
+
+  function compressWishImg(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('讀取圖片失敗'));
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('圖片格式不支援'));
+        img.onload = () => {
+          const maxD = 700;
+          let w = img.width, h = img.height;
+          if (w > maxD || h > maxD) {
+            if (w >= h) { h = Math.round(h * (maxD / w)); w = maxD; }
+            else { w = Math.round(w * (maxD / h)); h = maxD; }
+          }
+          const c = document.createElement('canvas');
+          c.width = w; c.height = h;
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(c.toDataURL('image/jpeg', 0.6));
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  // ==================== PART 1: 行程卡「必去 / 心願 / 可飛」標籤 ====================
+  function getPriDisplay(code) {
+    const nm = getNames();
+    if (code === 'must') return { text: '⭐ 必去', cls: 'pri-must' };
+    if (code === 'a') return { text: '💖 ' + nm.a + '想去', cls: 'pri-a' };
+    if (code === 'b') return { text: '💝 ' + nm.b + '想去', cls: 'pri-b' };
+    if (code === 'skip') return { text: '💨 攰可以飛', cls: 'pri-skip' };
+    return { text: '🏷️ 必去標記', cls: '' };
+  }
+
+  function getStopKey(stopEl) {
+    const p4Id = stopEl.getAttribute('data-p4-stop');
+    if (p4Id) return p4Id;
+    const tog = stopEl.querySelector('[data-toggle-stop]');
+    if (tog) return tog.getAttribute('data-toggle-stop');
+    const title = (stopEl.querySelector('.stop-title, h4')?.textContent || '').trim();
+    return title ? ('st_' + title.slice(0, 40)) : '';
+  }
+
+  function enhanceTimelinePriorityTags() {
+    const listEl = document.getElementById('timeline-list') || document.getElementById('timeline-container');
+    if (!listEl) return;
+    if (tlObs) tlObs.disconnect();
+    try {
+      const items = listEl.querySelectorAll('.stop-item');
+      items.forEach(item => {
+        const key = getStopKey(item);
+        if (!key) return;
+        const card = item.querySelector('.stop-card') || item;
+        const code = p5.stopTags[key] || '';
+        const disp = getPriDisplay(code);
+
+        let row = card.querySelector('.p5-pri-row');
+        if (!row) {
+          row = document.createElement('div');
+          row.className = 'p5-pri-row';
+          row.setAttribute('data-stop-prop', '1');
+          const titleEl = card.querySelector('.stop-title');
+          if (titleEl) titleEl.insertAdjacentElement('afterend', row);
+          else card.appendChild(row);
+        }
+        row.innerHTML =
+          '<button type="button" class="p5-pri-btn ' + disp.cls + '" data-p5-cycle-pri="' + esc5(key) + '" title="點按切換必去／心願標籤">' +
+            esc5(disp.text) +
+          '</button>';
+      });
+    } finally {
+      if (tlObs) tlObs.observe(listEl, { childList: true });
+    }
+  }
+
+  // ==================== PART 2: 購物願望清單（公仔／精品／手信） ====================
+  function renderWishModal() {
+    const box = document.getElementById('p5-wish-box');
+    if (!box) return;
+    const nm = getNames();
+
+    const formHtml = wishFormOpen
+      ? '<div style="background:#fdf2f8;border:1px solid #fbcfe8;border-radius:14px;padding:11px;display:flex;flex-direction:column;gap:8px;">' +
+          '<div style="font-size:12px;font-weight:900;color:#9d174d;">➕ 新增想買物品</div>' +
+          '<div><label class="memo-label">想買啲咩？ *</label><input id="p5-w-name" class="field-input" type="text" value="' + esc5(wishDraft.name) + '" placeholder="例：限定公仔掛飾、手信、藥妝"></div>' +
+          '<div><label class="memo-label">邊個想買？</label>' +
+            '<div class="p5-seg-3">' +
+              '<button type="button" class="p5-seg-btn ' + (wishDraft.who === 'B' ? 'active' : '') + '" data-p5-wwho="B">💝 ' + esc5(nm.b) + '</button>' +
+              '<button type="button" class="p5-seg-btn ' + (wishDraft.who === 'A' ? 'active' : '') + '" data-p5-wwho="A">💖 ' + esc5(nm.a) + '</button>' +
+              '<button type="button" class="p5-seg-btn ' + (wishDraft.who === 'BOTH' ? 'active' : '') + '" data-p5-wwho="BOTH">👫 一齊買</button>' +
+            '</div></div>' +
+          '<div class="opt-grid-2">' +
+            '<div><label class="memo-label">喺邊度買？</label><input id="p5-w-place" class="field-input" type="text" value="' + esc5(wishDraft.place) + '" placeholder="例：天神 PARCO / Donki"></div>' +
+            '<div><label class="memo-label">備註（款式／預算）</label><input id="p5-w-note" class="field-input" type="text" value="' + esc5(wishDraft.note) + '" placeholder="例：粉紅色款 / 2隻"></div>' +
+          '</div>' +
+          '<label class="p4-photo-label" for="p5-w-photo-input" style="background:#fff;border-color:#f472b6;color:#be185d;">' +
+            (wishDraft.photo ? '📷 已附參考圖（點此更換）' : '📷 上載公仔／貨品參考圖（選填・同步旅伴）') +
+          '</label>' +
+          '<input id="p5-w-photo-input" type="file" accept="image/*" class="hidden">' +
+          (wishDraft.photo ? '<img src="' + wishDraft.photo + '" style="max-height:120px;border-radius:10px;object-fit:contain;background:#fff;border:1px solid #fbcfe8;">' : '') +
+          '<div class="opt-grid-2">' +
+            '<button type="button" class="btn btn-soft btn-sm" id="p5-w-cancel">取消</button>' +
+            '<button type="button" class="btn btn-primary btn-sm" id="p5-w-save">✅ 加入購物清單</button>' +
+          '</div>' +
+        '</div>'
+      : '<button type="button" class="btn btn-primary btn-full" id="p5-w-open-form">＋ 新增想買嘅公仔／精品／手信</button>';
+
+    const filters = [
+      { k: 'all', l: '全部 (' + p5.wishlist.length + ')' },
+      { k: 'todo', l: '未買 (' + p5.wishlist.filter(x => !x.bought).length + ')' },
+      { k: 'B', l: '💝 ' + nm.b },
+      { k: 'A', l: '💖 ' + nm.a },
+      { k: 'BOTH', l: '👫 一齊' },
+      { k: 'done', l: '✅ 已買' }
+    ];
+
+    const filtered = p5.wishlist.filter(x => {
+      if (wishFilter === 'todo') return !x.bought;
+      if (wishFilter === 'done') return !!x.bought;
+      if (wishFilter === 'A' || wishFilter === 'B' || wishFilter === 'BOTH') return x.who === wishFilter;
+      return true;
+    }).sort((a, b) => Number(!!a.bought) - Number(!!b.bought) || (b.ts || 0) - (a.ts || 0));
+
+    const listHtml = filtered.length
+      ? filtered.map(it => {
+          const whoLbl = it.who === 'A' ? ('💖 ' + nm.a) : (it.who === 'B' ? ('💝 ' + nm.b) : '👫 一齊買');
+          const whoStyle = it.who === 'A' ? 'background:#eef2ff;color:#4338ca;' : (it.who === 'B' ? 'background:#fdf2f8;color:#be185d;' : 'background:#ecfdf5;color:#047857;');
+          const mapQ = it.place ? ('https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(it.place + ' ' + getCityHint())) : '';
+          return '<div class="p5-item-card ' + (it.bought ? 'done' : '') + '">' +
+            '<div class="p5-item-top">' +
+              '<button type="button" class="p5-chk" data-p5-w-toggle="' + esc5(it.id) + '">✓</button>' +
+              '<div style="min-width:0;flex:1;">' +
+                '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:3px;">' +
+                  '<span class="badge" style="' + whoStyle + '">' + esc5(whoLbl) + '</span>' +
+                  (it.place ? '<span class="badge badge-amber">📍 ' + esc5(it.place) + '</span>' : '') +
+                '</div>' +
+                '<div class="p5-item-title">' + esc5(it.name) + '</div>' +
+                (it.note ? '<div style="font-size:11px;color:#64748b;margin-top:2px;">📝 ' + esc5(it.note) + '</div>' : '') +
+              '</div>' +
+              (it.photo ? '<img class="p5-item-thumb" src="' + it.photo + '" data-p5-view-img="' + esc5(it.photo) + '" alt="參考圖">' : '') +
+            '</div>' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding-top:4px;border-top:1px dashed #e2e8f0;">' +
+              (mapQ ? '<a href="' + mapQ + '" target="_blank" rel="noopener" class="sp3-mini-btn nav">📍 Google 搵舖頭</a>' : '<span></span>') +
+              '<button type="button" class="sp3-mini-btn del" data-p5-w-del="' + esc5(it.id) + '">🗑 刪除</button>' +
+            '</div>' +
+          '</div>';
+        }).join('')
+      : '<div style="text-align:center;font-size:12px;color:#64748b;padding:18px;background:#f8fafc;border-radius:12px;border:1px dashed #cbd5e1;">暫時未有想買清單，撳上面掣記低心水公仔同邊度買啦！</div>';
+
+    box.innerHTML =
+      '<div class="modal-head">' +
+        '<div><h3 class="modal-title">🛍️ 購物願望清單</h3>' +
+        '<div class="card-sub">記低邊個想買、邊間舖買同參考圖，買到即刻打剔</div></div>' +
+        '<button type="button" class="modal-close" data-p5-close-wish="1">✕</button>' +
+      '</div>' +
+      formHtml +
+      '<div class="p5-chip-bar no-scrollbar">' +
+        filters.map(f => '<button type="button" class="p5-chip ' + (wishFilter === f.k ? 'active' : '') + '" data-p5-wfilter="' + f.k + '">' + esc5(f.l) + '</button>').join('') +
+      '</div>' +
+      '<div style="display:flex;flex-direction:column;gap:8px;">' + listHtml + '</div>';
+  }
+
+  // ==================== PART 3: 分類執喼清單 ====================
+  function renderPackModal() {
+    const box = document.getElementById('p5-pack-box');
+    if (!box) return;
+    const nm = getNames();
+
+    const total = p5.packItems.length;
+    const doneCnt = p5.packItems.filter(x => x.done).length;
+    const pct = total ? Math.round((doneCnt / total) * 100) : 0;
+
+    const addFormHtml =
+      '<div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:13px;padding:10px;display:flex;flex-direction:column;gap:7px;">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;">' +
+          '<span style="font-size:12px;font-weight:900;color:#0f172a;">➕ 自己加新執喼物品</span>' +
+          '<button type="button" class="btn btn-soft btn-sm" id="p5-pk-toggle-newcat">' + (packNewCatOpen ? '收起開新類' : '＋ 開新分類') + '</button>' +
+        '</div>' +
+        (packNewCatOpen
+          ? '<div style="display:flex;gap:5px;"><input id="p5-pk-newcat-inp" class="field-input" type="text" placeholder="新分類名（例：影相器材、溫泉用品）"><button type="button" class="btn btn-outline btn-sm" id="p5-pk-add-cat" style="flex-shrink:0;">建立</button></div>'
+          : '') +
+        '<div class="opt-grid-2">' +
+          '<select id="p5-pk-cat" class="field-select">' +
+            p5.packCats.map(c => '<option value="' + esc5(c.id) + '" ' + (packDraft.cat === c.id ? 'selected' : '') + '>' + esc5(c.name) + '</option>').join('') +
+          '</select>' +
+          '<input id="p5-pk-name" class="field-input" type="text" value="' + esc5(packDraft.name) + '" placeholder="物品名（例：捲髮棒、隱形眼鏡）">' +
+        '</div>' +
+        '<div class="p5-seg-3">' +
+          '<button type="button" class="p5-seg-btn ' + (packDraft.owner === 'EACH' ? 'active-pack' : '') + '" data-p5-pk-owner="EACH">👫 各自帶</button>' +
+          '<button type="button" class="p5-seg-btn ' + (packDraft.owner === 'A' ? 'active-pack' : '') + '" data-p5-pk-owner="A">👤 ' + esc5(nm.a) + ' 帶</button>' +
+          '<button type="button" class="p5-seg-btn ' + (packDraft.owner === 'B' ? 'active-pack' : '') + '" data-p5-pk-owner="B">👤 ' + esc5(nm.b) + ' 帶</button>' +
+        '</div>' +
+        '<button type="button" class="btn btn-primary btn-full btn-sm" id="p5-pk-add-item">＋ 加入執喼清單</button>' +
+      '</div>';
+
+    const pFilters = [
+      { k: 'all', l: '全部' },
+      { k: 'todo', l: '未執 (' + (total - doneCnt) + ')' },
+      { k: 'A', l: nm.a + ' 負責' },
+      { k: 'B', l: nm.b + ' 負責' }
+    ];
+
+    const catsHtml = p5.packCats.map(cat => {
+      const items = p5.packItems.filter(it => {
+        if (it.cat !== cat.id) return false;
+        if (packFilter === 'todo') return !it.done;
+        if (packFilter === 'A') return it.owner === 'A' || it.owner === 'EACH';
+        if (packFilter === 'B') return it.owner === 'B' || it.owner === 'EACH';
+        return true;
+      });
+      if (!items.length && packFilter !== 'all') return '';
+      const catDone = items.filter(x => x.done).length;
+
+      return '<div class="p5-pack-cat">' +
+        '<div class="p5-pack-cat-hd">' +
+          '<span>' + esc5(cat.name) + '</span>' +
+          '<span style="font-size:10px;color:#059669;">' + catDone + ' / ' + items.length + '</span>' +
+        '</div>' +
+        (items.length
+          ? items.map(it => {
+              const oTxt = it.owner === 'A' ? (nm.a + '帶') : (it.owner === 'B' ? (nm.b + '帶') : '各自帶');
+              const oCls = it.owner === 'B' ? 'b' : (it.owner === 'EACH' ? 'each' : '');
+              return '<div class="p5-pack-row ' + (it.done ? 'done' : '') + '">' +
+                '<button type="button" class="p5-chk" data-p5-pk-toggle="' + esc5(it.id) + '">✓</button>' +
+                '<span class="p5-pack-name">' + esc5(it.name) + '</span>' +
+                '<button type="button" class="p5-owner-pill ' + oCls + '" data-p5-pk-cyc-owner="' + esc5(it.id) + '" title="點按切換由邊個負責帶">' + esc5(oTxt) + '</button>' +
+                '<button type="button" class="sp3-mini-btn del" style="padding:3px 6px;" data-p5-pk-del="' + esc5(it.id) + '">✕</button>' +
+              '</div>';
+            }).join('')
+          : '<div style="font-size:11px;color:#94a3b8;">此分類暫無物品</div>') +
+      '</div>';
+    }).join('');
+
+    box.innerHTML =
+      '<div class="modal-head">' +
+        '<div><h3 class="modal-title">🧳 分類執喼清單</h3>' +
+        '<div class="card-sub">點按右側人名可切換由邊個帶，唔使兩個人重複帶重嘢</div></div>' +
+        '<button type="button" class="modal-close" data-p5-close-pack="1">✕</button>' +
+      '</div>' +
+      '<div class="p5-prog-wrap">' +
+        '<div style="display:flex;justify-content:space-between;font-size:12px;font-weight:900;color:#065f46;">' +
+          '<span>執喼進度：' + doneCnt + ' / ' + total + ' 件</span><span>' + pct + '%</span>' +
+        '</div>' +
+        '<div class="p5-prog-track"><div class="p5-prog-fill" style="width:' + pct + '%;"></div></div>' +
+      '</div>' +
+      addFormHtml +
+      '<div class="p5-chip-bar no-scrollbar">' +
+        pFilters.map(f => '<button type="button" class="p5-chip ' + (packFilter === f.k ? 'active' : '') + '" data-p5-pkfilter="' + f.k + '">' + esc5(f.l) + '</button>').join('') +
+      '</div>' +
+      '<div style="display:flex;flex-direction:column;gap:8px;">' + catsHtml + '</div>';
+  }
+
+  // ==================== PART 4: 一鍵串聯當日 Google Maps 路線 ====================
+  function collectDayStops() {
+    const listEl = document.getElementById('timeline-list') || document.getElementById('timeline-container');
+    if (!listEl) return [];
+    const city = getCityHint();
+    const out = [];
+
+    listEl.querySelectorAll('.stop-item').forEach(item => {
+      if (item.classList.contains('hidden')) return;
+      const rawTitle = (item.querySelector('.stop-title, h4')?.textContent || '').trim();
+      if (!rawTitle) return;
+      const key = getStopKey(item);
+      const pri = key ? (p5.stopTags[key] || '') : '';
+
+      // 嘗試抽出時間與地址
+      let timeTxt = '';
+      item.querySelectorAll('.badge, span').forEach(b => {
+        if (timeTxt) return;
+        const txt = (b.textContent || '').trim();
+        if (/\d{1,2}:\d{2}/.test(txt) && txt.length < 24) timeTxt = txt.replace(/^⏰\s*/, '');
+      });
+
+      const cleanName = rawTitle
+        .replace(/^(早餐|午餐|晚餐|下午茶|宵夜|景點|購物|晚餐：|午餐：|早餐：)[：:\s]*/i, '')
+        .replace(/[\u{1F300}-\u{1FAFF}]/gu, '')
+        .trim();
+      const nonSpot = /(航班|香港航空|飛往|返港|辦理\s*Check-out|退房|睡到自然醒|自由活動|起床)/i.test(rawTitle);
+      const q = (/(福岡|博多|天神|由布|日田|東京|大阪|京都|札幌)/.test(cleanName) ? cleanName : (cleanName + ' ' + city)).trim();
+
+      out.push({
+        title: rawTitle,
+        time: timeTxt,
+        pri,
+        query: q,
+        selected: !nonSpot
+      });
+    });
+    return out;
+  }
+
+  function renderRouteModal() {
+    const box = document.getElementById('p5-route-box');
+    if (!box) return;
+    const dayTag = (document.getElementById('hero-day-tag')?.textContent || '今日行程').trim();
+    const selList = routeDraft.filter(s => s.selected);
+    let orderIdx = 0;
+
+    box.innerHTML =
+      '<div class="modal-head">' +
+        '<div><h3 class="modal-title">🗺️ 一鍵串聯 Google Maps 路線</h3>' +
+        '<div class="card-sub">' + esc5(dayTag) + ' · 按時間軸次序串成多點路線（已自動剔除航班等項目）</div></div>' +
+        '<button type="button" class="modal-close" data-p5-close-route="1">✕</button>' +
+      '</div>' +
+      '<div style="display:flex;flex-direction:column;gap:6px;max-height:48vh;overflow-y:auto;">' +
+        (routeDraft.length ? routeDraft.map((st, idx) => {
+          const num = st.selected ? (++orderIdx) : '—';
+          return '<button type="button" class="p5-route-row ' + (st.selected ? 'on' : '') + '" data-p5-toggle-route="' + idx + '">' +
+            '<span class="p5-route-num">' + num + '</span>' +
+            '<div style="min-width:0;flex:1;">' +
+              '<div style="font-size:12px;font-weight:800;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc5(st.title) + '</div>' +
+              (st.time ? '<div style="font-size:10px;color:#64748b;">⏰ ' + esc5(st.time) + '</div>' : '') +
+            '</div>' +
+          '</button>';
+        }).join('') : '<div style="font-size:12px;color:#64748b;text-align:center;padding:16px;">當日暫無行程景點</div>') +
+      '</div>' +
+      '<div style="font-size:11px;color:#64748b;">已選 <strong>' + selList.length + '</strong> 個地點（Google Maps 最多支援一次串聯 10 站）</div>' +
+      '<button type="button" class="btn btn-primary btn-full" id="p5-open-gmaps-route" ' + (selList.length < 2 ? 'disabled' : '') + '>🗺️ 打開 Google Maps 串聯路線 (' + Math.min(selList.length, 10) + ' 站)</button>';
+  }
+
+  // ==================== PART 5: 一鍵匯出 iPhone 鎖屏行程長圖 ====================
+  function drawRoundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function wrapCanvasText(ctx, text, maxW, maxLines) {
+    const chars = Array.from(String(text || ''));
+    const lines = [];
+    let cur = '';
+    for (let i = 0; i < chars.length; i++) {
+      const test = cur + chars[i];
+      if (ctx.measureText(test).width > maxW && cur) {
+        lines.push(cur);
+        cur = chars[i];
+        if (lines.length >= maxLines) break;
+      } else {
+        cur = test;
+      }
+    }
+    if (cur && lines.length < maxLines) lines.push(cur);
+    if (lines.length === maxLines && chars.join('').length > lines.join('').length) {
+      lines[maxLines - 1] = lines[maxLines - 1].slice(0, -1) + '…';
+    }
+    return lines;
+  }
+
+  function generateLockScreenWallpaper() {
+    const stops = collectDayStops();
+    const dayTag = (document.getElementById('hero-day-tag')?.textContent || 'TODAY').trim();
+    const dayTitle = (document.getElementById('hero-title')?.textContent || document.getElementById('day-title')?.textContent || '日本行程速覽').trim();
+    const tripTitle = (document.getElementById('hdr-title')?.textContent || 'Trip Trip Day').trim();
+
+    const W = 1170, H = 2532;
+    const canvas = document.createElement('canvas');
+    canvas.width = W; canvas.height = H;
+    const ctx = canvas.getContext('2d');
+
+    // 深藍夜色漸層背景（OLED 慳電、白色 iOS 時鐘清晰）
+    const bg = ctx.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, '#0b1120');
+    bg.addColorStop(0.45, '#172554');
+    bg.addColorStop(1, '#0f172a');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    // 柔和光暈點綴
+    const glow1 = ctx.createRadialGradient(W * 0.85, 420, 40, W * 0.85, 420, 520);
+    glow1.addColorStop(0, 'rgba(99, 102, 241, 0.25)');
+    glow1.addColorStop(1, 'rgba(99, 102, 241, 0)');
+    ctx.fillStyle = glow1;
+    ctx.fillRect(0, 0, W, H);
+
+    const glow2 = ctx.createRadialGradient(W * 0.12, 2150, 40, W * 0.12, 2150, 540);
+    glow2.addColorStop(0, 'rgba(16, 185, 129, 0.18)');
+    glow2.addColorStop(1, 'rgba(16, 185, 129, 0)');
+    ctx.fillStyle = glow2;
+    ctx.fillRect(0, 0, W, H);
+
+    // 頂部 0~650px 專登留白畀 iPhone 鎖屏時鐘與小工具
+    const padX = 72;
+    const contentW = W - padX * 2;
+    let y = 670;
+
+    // Day 標籤膠囊
+    ctx.font = '800 32px -apple-system, "Noto Sans TC", sans-serif';
+    const badgeTxt = dayTag + '  ·  ' + tripTitle;
+    const bw = Math.min(contentW, ctx.measureText(badgeTxt).width + 54);
+    drawRoundRect(ctx, padX, y, bw, 58, 29);
+    ctx.fillStyle = 'rgba(99, 102, 241, 0.32)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(165, 180, 252, 0.45)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = '#e0e7ff';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(badgeTxt, padX + 27, y + 30);
+
+    // 當日大標題
+    y += 96;
+    ctx.font = '900 50px -apple-system, "Noto Sans TC", sans-serif';
+    ctx.fillStyle = '#ffffff';
+    const titleLines = wrapCanvasText(ctx, dayTitle, contentW, 2);
+    titleLines.forEach(ln => {
+      ctx.fillText(ln, padX, y);
+      y += 64;
+    });
+
+    // 分隔線
+    y += 12;
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.25)';
+    ctx.fillRect(padX, y, contentW, 2);
+    y += 34;
+
+    // 繪製時間軸卡片（根據站點數量自動調節間距，最多 10 站）
+    const showStops = stops.slice(0, 10);
+    const availH = 2320 - y;
+    const rowH = Math.min(156, Math.max(118, Math.floor((availH - (showStops.length - 1) * 18) / Math.max(showStops.length, 1))));
+
+    showStops.forEach((st, idx) => {
+      drawRoundRect(ctx, padX, y, contentW, rowH, 24);
+      ctx.fillStyle = st.pri === 'must' ? 'rgba(220, 38, 38, 0.16)' : 'rgba(255, 255, 255, 0.08)';
+      ctx.fill();
+      ctx.strokeStyle = st.pri === 'must' ? 'rgba(248, 113, 113, 0.45)' : 'rgba(255, 255, 255, 0.14)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // 左側序號圓點
+      ctx.beginPath();
+      ctx.arc(padX + 46, y + rowH / 2, 22, 0, Math.PI * 2);
+      ctx.fillStyle = st.pri === 'must' ? '#ef4444' : (st.pri === 'skip' ? '#64748b' : '#6366f1');
+      ctx.fill();
+      ctx.font = '900 24px -apple-system, sans-serif';
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.fillText(String(idx + 1), padX + 46, y + rowH / 2 + 1);
+      ctx.textAlign = 'left';
+
+      const tx = padX + 94;
+      const tw = contentW - 120;
+
+      // 第一行：時間 ＋ 優先標籤
+      const metaParts = [];
+      if (st.time) metaParts.push('⏰ ' + st.time);
+      if (st.pri) metaParts.push(getPriDisplay(st.pri).text);
+      const hasMeta = metaParts.length > 0;
+
+      if (hasMeta) {
+        ctx.font = '800 27px -apple-system, "Noto Sans TC", sans-serif';
+        ctx.fillStyle = st.pri === 'must' ? '#fca5a5' : '#93c5fd';
+        ctx.fillText(metaParts.join('   ·   '), tx, y + 36);
+      }
+
+      // 第二行：景點標題
+      ctx.font = '800 35px -apple-system, "Noto Sans TC", sans-serif';
+      ctx.fillStyle = st.pri === 'skip' ? '#94a3b8' : '#f8fafc';
+      const sLines = wrapCanvasText(ctx, st.title, tw, 2);
+      const startY = hasMeta ? (y + 82) : (y + rowH / 2 - (sLines.length > 1 ? 20 : 0));
+      sLines.forEach((ln, li) => {
+        ctx.fillText(ln, tx, startY + li * 42);
+      });
+
+      y += rowH + 18;
+    });
+
+    if (stops.length > 10) {
+      ctx.font = '700 28px -apple-system, "Noto Sans TC", sans-serif';
+      ctx.fillStyle = '#94a3b8';
+      ctx.textAlign = 'center';
+      ctx.fillText('… 尚餘 ' + (stops.length - 10) + ' 個行程請開啟 App 查看', W / 2, Math.min(y + 18, 2360));
+    }
+
+    // 底部簽名
+    ctx.font = '700 26px -apple-system, "Noto Sans TC", sans-serif';
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.55)';
+    ctx.textAlign = 'center';
+    ctx.fillText('Trip Trip Day · 鎖屏速覽模式', W / 2, 2438);
+    ctx.textAlign = 'left';
+
+    wallDataUrl = canvas.toDataURL('image/png');
+    canvas.toBlob(b => { wallBlob = b; }, 'image/png');
+
+    const box = document.getElementById('p5-wall-box');
+    if (box) {
+      box.innerHTML =
+        '<div class="modal-head">' +
+          '<div><h3 class="modal-title">📱 iPhone 鎖屏行程長圖</h3>' +
+          '<div class="card-sub">頂部已預留時鐘與小工具位置，唔會遮字</div></div>' +
+          '<button type="button" class="modal-close" data-p5-close-wall="1">✕</button>' +
+        '</div>' +
+        '<img class="p5-wall-img" src="' + wallDataUrl + '" alt="鎖屏行程圖">' +
+        '<div style="font-size:11px;color:#475569;text-align:center;font-weight:700;">💡 iPhone 提示：按下方按鈕分享儲存，或直接<strong>長按上方圖片 ➔ 儲存到「相片」</strong></div>' +
+        '<button type="button" class="btn btn-primary btn-full" id="p5-save-wall-btn">💾 儲存 / 分享到相簿</button>';
+    }
+    document.getElementById('p5-wall-modal')?.classList.remove('hidden');
+  }
+
+  // ==================== UI 注入與計數更新 ====================
+  function updateQuickBarCounts() {
+    const wSub = document.getElementById('p5-q-wish-sub');
+    if (wSub) {
+      const todo = p5.wishlist.filter(x => !x.bought).length;
+      wSub.textContent = p5.wishlist.length ? ('未買 ' + todo + ' / 共 ' + p5.wishlist.length + ' 件') : '公仔・手信・邊度買';
+    }
+    const pSub = document.getElementById('p5-q-pack-sub');
+    if (pSub) {
+      const done = p5.packItems.filter(x => x.done).length;
+      pSub.textContent = '已執 ' + done + ' / ' + p5.packItems.length + ' 件';
+    }
+  }
+
+  function injectPack5UI() {
+    // 1. 頂部精簡雙格按鈕（購物清單 + 執喼清單）
+    const main = document.querySelector('.app-main') || document.querySelector('main');
+    if (main && !document.getElementById('p5-quick-grid')) {
+      const grid = document.createElement('div');
+      grid.id = 'p5-quick-grid';
+      grid.className = 'p5-quick-grid';
+      grid.innerHTML =
+        '<button type="button" class="p5-qbtn" id="p5-open-wish">' +
+          '<div class="p5-qbtn-l">' +
+            '<div class="p5-qbtn-ico shop">🛍️</div>' +
+            '<div style="min-width:0;"><div class="p5-qbtn-title">購物願望清單</div><div id="p5-q-wish-sub" class="p5-qbtn-sub">公仔・手信・邊度買</div></div>' +
+          '</div>' +
+        '</button>' +
+        '<button type="button" class="p5-qbtn" id="p5-open-pack">' +
+          '<div class="p5-qbtn-l">' +
+            '<div class="p5-qbtn-ico pack">🧳</div>' +
+            '<div style="min-width:0;"><div class="p5-qbtn-title">分類執喼清單</div><div id="p5-q-pack-sub" class="p5-qbtn-sub">已執 0 件</div></div>' +
+          '</div>' +
+        '</button>';
+
+      const lkBar = document.getElementById('p4-locker-bar');
+      const sp3Bar = document.getElementById('sp3-ledger-bar');
+      const mtBar = document.getElementById('mt-switcher-bar');
+      if (lkBar) lkBar.insertAdjacentElement('afterend', grid);
+      else if (sp3Bar) sp3Bar.insertAdjacentElement('afterend', grid);
+      else if (mtBar) mtBar.insertAdjacentElement('afterend', grid);
+      else main.insertBefore(grid, main.firstChild);
+    }
+
+    // 2. 每日行程時間軸上方工具列（串聯 Google Maps 路線 + 鎖屏行程圖）
+    const tl = document.getElementById('timeline-list') || document.getElementById('timeline-container');
+    if (tl && !document.getElementById('p5-itin-tools')) {
+      const tools = document.createElement('div');
+      tools.id = 'p5-itin-tools';
+      tools.className = 'p5-itin-tools';
+      tools.innerHTML =
+        '<button type="button" class="p5-itool-btn route" id="p5-btn-route">🗺️ 串聯當日路線</button>' +
+        '<button type="button" class="p5-itool-btn wall" id="p5-btn-wall">📱 匯出鎖屏行程圖</button>';
+      tl.insertAdjacentElement('beforebegin', tools);
+    }
+
+    // 3. 彈窗容器
+    const host = document.querySelector('.app-shell') || document.body;
+    const modals = [
+      { id: 'p5-wish-modal', box: 'p5-wish-box', z: 105 },
+      { id: 'p5-pack-modal', box: 'p5-pack-box', z: 106 },
+      { id: 'p5-route-modal', box: 'p5-route-box', z: 107 },
+      { id: 'p5-wall-modal', box: 'p5-wall-box', z: 108 }
+    ];
+    modals.forEach(m => {
+      if (!document.getElementById(m.id)) {
+        const el = document.createElement('div');
+        el.id = m.id;
+        el.className = 'modal-backdrop hidden';
+        el.style.zIndex = String(m.z);
+        el.innerHTML = '<div id="' + m.box + '" class="modal-box no-scrollbar"></div>';
+        host.appendChild(el);
+      }
+    });
+
+    if (!document.getElementById('p5-photo-pop')) {
+      const pop = document.createElement('div');
+      pop.id = 'p5-photo-pop';
+      pop.className = 'p5-photo-pop hidden';
+      pop.innerHTML = '<img id="p5-pop-img" alt="預覽"><button type="button" class="btn btn-primary btn-sm" id="p5-pop-close">✕ 關閉圖片</button>';
+      host.appendChild(pop);
+    }
+  }
+
+  // ==================== 事件監聽 ====================
+  function bindPack5Events() {
+    document.addEventListener('click', async (e) => {
+      const t = e.target;
+
+      // --- 行程卡一按標記必去／心願／可飛 ---
+      const priBtn = t.closest('[data-p5-cycle-pri]');
+      if (priBtn) {
+        e.stopPropagation();
+        const key = priBtn.getAttribute('data-p5-cycle-pri');
+        const cur = p5.stopTags[key] || '';
+        const nxt = PRI_ORDER[(PRI_ORDER.indexOf(cur) + 1) % PRI_ORDER.length];
+        if (nxt) p5.stopTags[key] = nxt;
+        else delete p5.stopTags[key];
+        saveP5(false);
+        toast5(nxt ? ('已標記：' + getPriDisplay(nxt).text) : '已清除行程標籤');
+        return;
+      }
+
+      // --- 購物願望清單 ---
+      if (t.closest('#p5-open-wish')) {
+        wishFormOpen = p5.wishlist.length === 0;
+        renderWishModal();
+        document.getElementById('p5-wish-modal')?.classList.remove('hidden');
+        return;
+      }
+      if (t.closest('[data-p5-close-wish]')) { document.getElementById('p5-wish-modal')?.classList.add('hidden'); return; }
+      if (t.closest('#p5-w-open-form')) {
+        wishFormOpen = true;
+        wishDraft = { name: '', who: 'B', place: '', note: '', photo: '' };
+        renderWishModal();
+        return;
+      }
+      if (t.closest('#p5-w-cancel')) { wishFormOpen = false; renderWishModal(); return; }
+      const wwho = t.closest('[data-p5-wwho]');
+      if (wwho) { wishDraft.who = wwho.getAttribute('data-p5-wwho'); renderWishModal(); return; }
+      const wf = t.closest('[data-p5-wfilter]');
+      if (wf) { wishFilter = wf.getAttribute('data-p5-wfilter'); renderWishModal(); return; }
+
+      if (t.closest('#p5-w-save')) {
+        const name = (document.getElementById('p5-w-name')?.value || '').trim();
+        if (!name) { toast5('請輸入想買嘅物品名稱', true); return; }
+        p5.wishlist.unshift({
+          id: 'w_' + Date.now(),
+          ts: Date.now(),
+          name,
+          who: wishDraft.who || 'B',
+          place: (document.getElementById('p5-w-place')?.value || '').trim(),
+          note: (document.getElementById('p5-w-note')?.value || '').trim(),
+          photo: wishDraft.photo || '',
+          bought: false
+        });
+        wishFormOpen = false;
+        wishDraft = { name: '', who: 'B', place: '', note: '', photo: '' };
+        saveP5(false);
+        renderWishModal();
+        toast5('🛍️ 已加入購物願望清單！');
+        return;
+      }
+
+      const wtog = t.closest('[data-p5-w-toggle]');
+      if (wtog) {
+        const it = p5.wishlist.find(x => x.id === wtog.getAttribute('data-p5-w-toggle'));
+        if (it) { it.bought = !it.bought; saveP5(false); renderWishModal(); toast5(it.bought ? '✅ 已標記買咗啦！' : '↩️ 改回未買'); }
+        return;
+      }
+      const wdel = t.closest('[data-p5-w-del]');
+      if (wdel) {
+        const id = wdel.getAttribute('data-p5-w-del');
+        p5.wishlist = p5.wishlist.filter(x => x.id !== id);
+        saveP5(false);
+        renderWishModal();
+        toast5('🗑 已刪除購物項目');
+        return;
+      }
+
+      // --- 分類執喼清單 ---
+      if (t.closest('#p5-open-pack')) {
+        renderPackModal();
+        document.getElementById('p5-pack-modal')?.classList.remove('hidden');
+        return;
+      }
+      if (t.closest('[data-p5-close-pack]')) { document.getElementById('p5-pack-modal')?.classList.add('hidden'); return; }
+      if (t.closest('#p5-pk-toggle-newcat')) { packNewCatOpen = !packNewCatOpen; renderPackModal(); return; }
+      const pkf = t.closest('[data-p5-pkfilter]');
+      if (pkf) { packFilter = pkf.getAttribute('data-p5-pkfilter'); renderPackModal(); return; }
+      const pko = t.closest('[data-p5-pk-owner]');
+      if (pko) { packDraft.owner = pko.getAttribute('data-p5-pk-owner'); renderPackModal(); return; }
+
+      if (t.closest('#p5-pk-add-cat')) {
+        const nm = (document.getElementById('p5-pk-newcat-inp')?.value || '').trim();
+        if (!nm) { toast5('請輸入新分類名稱', true); return; }
+        const cid = 'pcat_' + Date.now();
+        p5.packCats.push({ id: cid, name: '📦 ' + nm });
+        packDraft.cat = cid;
+        packNewCatOpen = false;
+        saveP5(false);
+        renderPackModal();
+        toast5('✨ 已新增執喼分類「' + nm + '」');
+        return;
+      }
+
+      if (t.closest('#p5-pk-add-item')) {
+        const name = (document.getElementById('p5-pk-name')?.value || '').trim();
+        const cat = document.getElementById('p5-pk-cat')?.value || p5.packCats[0]?.id || 'doc';
+        if (!name) { toast5('請輸入物品名稱', true); return; }
+        p5.packItems.unshift({
+          id: 'pk_' + Date.now(),
+          cat, name, owner: packDraft.owner || 'EACH', done: false
+        });
+        packDraft.name = '';
+        packDraft.cat = cat;
+        saveP5(false);
+        renderPackModal();
+        toast5('🧳 已加入執喼清單！');
+        return;
+      }
+
+      const pktog = t.closest('[data-p5-pk-toggle]');
+      if (pktog) {
+        const it = p5.packItems.find(x => x.id === pktog.getAttribute('data-p5-pk-toggle'));
+        if (it) { it.done = !it.done; saveP5(false); renderPackModal(); }
+        return;
+      }
+
+      const pkCyc = t.closest('[data-p5-pk-cyc-owner]');
+      if (pkCyc) {
+        const it = p5.packItems.find(x => x.id === pkCyc.getAttribute('data-p5-pk-cyc-owner'));
+        if (it) {
+          const ord = ['EACH', 'A', 'B'];
+          it.owner = ord[(ord.indexOf(it.owner || 'EACH') + 1) % ord.length];
+          saveP5(false);
+          renderPackModal();
+        }
+        return;
+      }
+
+      const pkdel = t.closest('[data-p5-pk-del]');
+      if (pkdel) {
+        const id = pkdel.getAttribute('data-p5-pk-del');
+        p5.packItems = p5.packItems.filter(x => x.id !== id);
+        saveP5(false);
+        renderPackModal();
+        return;
+      }
+
+      // --- 路線串聯 ---
+      if (t.closest('#p5-btn-route')) {
+        routeDraft = collectDayStops();
+        renderRouteModal();
+        document.getElementById('p5-route-modal')?.classList.remove('hidden');
+        return;
+      }
+      if (t.closest('[data-p5-close-route]')) { document.getElementById('p5-route-modal')?.classList.add('hidden'); return; }
+      const rTog = t.closest('[data-p5-toggle-route]');
+      if (rTog) {
+        const idx = Number(rTog.getAttribute('data-p5-toggle-route'));
+        if (routeDraft[idx]) { routeDraft[idx].selected = !routeDraft[idx].selected; renderRouteModal(); }
+        return;
+      }
+      if (t.closest('#p5-open-gmaps-route')) {
+        const pts = routeDraft.filter(s => s.selected).slice(0, 10);
+        if (pts.length < 2) { toast5('最少要揀 2 個地點先串到路線', true); return; }
+        const url = 'https://www.google.com/maps/dir/' + pts.map(p => encodeURIComponent(p.query)).join('/');
+        window.open(url, '_blank', 'noopener');
+        return;
+      }
+
+      // --- 鎖屏行程圖 ---
+      if (t.closest('#p5-btn-wall')) { generateLockScreenWallpaper(); return; }
+      if (t.closest('[data-p5-close-wall]')) { document.getElementById('p5-wall-modal')?.classList.add('hidden'); return; }
+      if (t.closest('#p5-save-wall-btn')) {
+        try {
+          if (wallBlob && navigator.canShare) {
+            const file = new File([wallBlob], 'trip-lockscreen.png', { type: 'image/png' });
+            if (navigator.canShare({ files: [file] })) {
+              await navigator.share({ files: [file], title: '今日鎖屏行程圖' });
+              return;
+            }
+          }
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+        }
+        // 後備：直接觸發下載
+        const a = document.createElement('a');
+        a.href = wallDataUrl;
+        a.download = 'trip-lockscreen.png';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        toast5('💾 已匯出圖片！iPhone 亦可長按圖片儲存到相簿');
+        return;
+      }
+
+      // --- 圖片全螢幕放大 ---
+      const vImg = t.closest('[data-p5-view-img]');
+      if (vImg) {
+        const img = document.getElementById('p5-pop-img');
+        if (img) img.src = vImg.getAttribute('data-p5-view-img');
+        document.getElementById('p5-photo-pop')?.classList.remove('hidden');
+        return;
+      }
+      if (t.closest('#p5-pop-close') || t.id === 'p5-photo-pop') {
+        document.getElementById('p5-photo-pop')?.classList.add('hidden');
+      }
+    });
+
+    document.addEventListener('input', (e) => {
+      const t = e.target;
+      if (t.id === 'p5-w-name') wishDraft.name = t.value;
+      if (t.id === 'p5-w-place') wishDraft.place = t.value;
+      if (t.id === 'p5-w-note') wishDraft.note = t.value;
+      if (t.id === 'p5-pk-name') packDraft.name = t.value;
+    });
+
+    document.addEventListener('change', async (e) => {
+      const t = e.target;
+      if (t.id === 'p5-pk-cat') packDraft.cat = t.value;
+      if (t.id === 'p5-w-photo-input') {
+        const f = t.files && t.files[0];
+        if (!f) return;
+        try {
+          toast5('📷 正在壓縮參考圖...');
+          wishDraft.photo = await compressWishImg(f);
+          renderWishModal();
+          toast5('✅ 參考圖已加入！');
+        } catch (err) { toast5('圖片讀取失敗', true); }
+        t.value = '';
+      }
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') pullPack5(false);
+    });
+  }
+
+  function bootPack5() {
+    loadP5();
+    injectPack5UI();
+    updateQuickBarCounts();
+    bindPack5Events();
+
+    const tl = document.getElementById('timeline-list') || document.getElementById('timeline-container');
+    if (tl) {
+      tlObs = new MutationObserver(() => enhanceTimelinePriorityTags());
+      enhanceTimelinePriorityTags();
+    }
+
+    pullPack5(true);
+    setInterval(() => {
+      if (document.visibilityState !== 'hidden') pullPack5(false);
+    }, 4500);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(bootPack5, 240));
+  else setTimeout(bootPack5, 240);
+})();
+</script>
+<!-- ===== END UPGRADE PACK v5 ===== -->
 </body>
 </html>
