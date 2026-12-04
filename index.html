@@ -9228,5 +9228,1438 @@
 })();
 </script>
 <!-- ===== END UPGRADE PACK v5 ===== -->
+  <!-- ===== UPGRADE PACK v6: 主頁精簡執位 + 購物頁接管 + 自由新增自訂人名系統 (自動同步 Firebase) ===== -->
+<style>
+  /* 1. 隱藏主頁過多舊橫條與重複標籤，改由 v6 精簡版接管 */
+  #mt-switcher-bar,
+  #sp3-ledger-bar,
+  #p5-quick-grid,
+  .p5-pri-row,
+  .p6-hidden-legacy { display: none !important; }
+
+  /* 儲物櫃條：平時收埋喺「住宿交通」，只有寄存緊行李 (.active-storing) 先喺頂部提示 */
+  #p4-locker-bar:not(.active-storing) { display: none !important; }
+
+  /* 2. 主頁頂部單行超精簡雙格列（左：旅程切換｜右：雙幣記帳） */
+  .p6-top-strip {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 7px; width: 100%;
+  }
+  .p6-top-btn {
+    display: flex; align-items: center; gap: 7px;
+    background: #ffffff; border: 1px solid #cbd5e1; border-radius: 13px;
+    padding: 7px 10px; text-align: left; width: 100%; min-width: 0;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+    transition: transform 0.12s ease;
+  }
+  .p6-top-btn:active { transform: scale(0.975); }
+  .p6-top-btn.ledger {
+    background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+    border-color: #334155; color: #ffffff;
+  }
+  .p6-top-ico {
+    width: 26px; height: 26px; border-radius: 8px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center; font-size: 13px;
+    background: #eef2ff; color: #4338ca;
+  }
+  .p6-top-btn.ledger .p6-top-ico { background: rgba(255,255,255,0.14); color: #fff; }
+  .p6-top-meta { min-width: 0; flex: 1; }
+  .p6-top-kicker { font-size: 9px; font-weight: 800; color: #64748b; line-height: 1.1; }
+  .p6-top-btn.ledger .p6-top-kicker { color: #94a3b8; }
+  .p6-top-val {
+    font-size: 11px; font-weight: 900; color: #0f172a; margin-top: 2px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .p6-top-btn.ledger .p6-top-val { color: #f8fafc; }
+
+  /* 3. 搬入「購物動漫」頁嘅新版雙清單卡片（取代原本個人購物清單） */
+  .p6-shop-hub {
+    background: #ffffff; border: 1.5px solid #e2e8f0; border-radius: 18px;
+    padding: 13px; display: flex; flex-direction: column; gap: 10px;
+    box-shadow: 0 3px 12px rgba(15, 23, 42, 0.05);
+  }
+  .p6-hub-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .p6-hub-title { font-size: 14px; font-weight: 900; color: #0f172a; }
+  .p6-hub-sub { font-size: 11px; color: #64748b; font-weight: 700; margin-top: 2px; }
+  .p6-hub-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .p6-hub-tile {
+    display: flex; flex-direction: column; gap: 6px; text-align: left;
+    padding: 11px; border-radius: 14px; border: 1px solid #e2e8f0;
+    transition: transform 0.12s ease;
+  }
+  .p6-hub-tile:active { transform: scale(0.975); }
+  .p6-hub-tile.wish { background: linear-gradient(135deg, #fdf2f8 0%, #fff1f2 100%); border-color: #fbcfe8; }
+  .p6-hub-tile.pack { background: linear-gradient(135deg, #ecfdf5 0%, #f0fdfa 100%); border-color: #a7f3d0; }
+  .p6-hub-tname { font-size: 13px; font-weight: 900; color: #0f172a; }
+  .p6-hub-tstat { font-size: 11px; font-weight: 800; color: #475569; }
+
+  /* 4. 成員管理與彈性人名按鈕 */
+  .p6-member-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .p6-mchip {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 6px 10px; border-radius: 999px; font-size: 11px; font-weight: 800;
+    background: #f8fafc; color: #334155; border: 1px solid #cbd5e1;
+  }
+  .p6-mchip.active { background: #4f46e5; color: #fff; border-color: #4f46e5; }
+  .p6-mchip.active-pink { background: #db2777; color: #fff; border-color: #db2777; }
+  .p6-mchip.active-green { background: #059669; color: #fff; border-color: #059669; }
+
+  .p6-member-panel {
+    background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 14px;
+    padding: 10px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .p6-member-row { display: flex; align-items: center; gap: 6px; }
+
+  /* 5. 結算卡片與明細 */
+  .p6-debt-card {
+    background: rgba(255, 255, 255, 0.14); border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 12px; padding: 9px 10px; display: flex; flex-direction: column; gap: 6px;
+  }
+  .p6-stat-wrap { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+
+  /* 6. 行程必去 / 自訂人名心願標籤 */
+  .p6-pri-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-top: 6px; }
+  .p6-pri-btn {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 3px 9px; border-radius: 999px; font-size: 10px; font-weight: 900;
+    border: 1px dashed #cbd5e1; background: #f8fafc; color: #64748b; cursor: pointer;
+  }
+  .p6-pri-btn.must { background: #fef2f2; color: #dc2626; border: 1px solid #fca5a5; }
+  .p6-pri-btn.wish { background: #fdf2f8; color: #be185d; border: 1px solid #fbcfe8; }
+  .p6-pri-btn.skip { background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; }
+</style>
+
+<script>
+(function () {
+  'use strict';
+
+  const P6_KEY = 'jttd_pack6_unified_v1';
+  const OLD_V3_KEY = 'jttd_super_v3_data';
+  const OLD_P5_KEY = 'jttd_pack5_data_v1';
+  const LIVE_CFG_KEY = 'jttd_live_sync_cfg_v1';
+  const CLIENT_ID_KEY = 'jttd_live_client_id_v1';
+  const BASE_STATE_KEY = 'japan_trip_trip_day_v1';
+
+  const DEFAULT_PACK_CATS = [
+    { id: 'doc', name: '🪪 證件與財物' },
+    { id: 'carry', name: '🎒 手提隨身' },
+    { id: 'clothes', name: '🧥 衣物鞋襪' },
+    { id: 'tech', name: '🔌 電子與叉電' },
+    { id: 'care', name: '🧴 個人護理' }
+  ];
+
+  const DEFAULT_PACK_ITEMS = [
+    { id: 'pk_1', cat: 'doc', name: '護照（有效期6個月以上）', owner: 'EACH', done: false },
+    { id: 'pk_2', cat: 'doc', name: '日圓現金＋扣賬卡／信用卡', owner: 'EACH', done: false },
+    { id: 'pk_3', cat: 'doc', name: 'Visit Japan Web 截圖／酒店憑證', owner: 'EACH', done: false },
+    { id: 'pk_4', cat: 'carry', name: '尿袋（必須跟身手提）', owner: 'EACH', done: false },
+    { id: 'pk_5', cat: 'carry', name: '電話 SIM 卡 / eSIM 設定＋卡針', owner: 'EACH', done: false },
+    { id: 'pk_6', cat: 'carry', name: '環保摺疊購物袋（掃貨必備）', owner: 'm1', done: false },
+    { id: 'pk_7', cat: 'clothes', name: '防風保暖外套＋發熱內衣', owner: 'EACH', done: false },
+    { id: 'pk_8', cat: 'clothes', name: '好行波鞋＋替換厚襪', owner: 'EACH', done: false },
+    { id: 'pk_9', cat: 'tech', name: '日本兩腳扁插頭／多孔拖板', owner: 'm1', done: false },
+    { id: 'pk_10', cat: 'tech', name: '手機充電線（長線最方便）', owner: 'EACH', done: false },
+    { id: 'pk_11', cat: 'care', name: '潤唇膏＋保濕潤膚露（日本乾燥）', owner: 'm2', done: false },
+    { id: 'pk_12', cat: 'care', name: '常備藥（腸胃藥、止痛藥、膠布）', owner: 'm2', done: false }
+  ];
+
+  function defaultData() {
+    return {
+      updatedAt: 0,
+      members: [
+        { id: 'm1', name: '我' },
+        { id: 'm2', name: '旅伴' }
+      ],
+      rate: 0.051,
+      txs: [],
+      wishlist: [],
+      packCats: JSON.parse(JSON.stringify(DEFAULT_PACK_CATS)),
+      packItems: JSON.parse(JSON.stringify(DEFAULT_PACK_ITEMS)),
+      stopTags: {}
+    };
+  }
+
+  let db = defaultData();
+
+  // UI 狀態
+  let membersPanelOpen = false;
+  let ledgerTab = 'add'; // 'add' | 'settle' | 'list'
+  let poolOpen = false;
+  let expDraft = { currency: 'JPY', payerId: 'm1', splitMode: 'aa', participants: [], targetId: 'm2', title: '', amount: '', shares: {} };
+  let setDraft = { currency: 'JPY', fromId: 'm2', toId: 'm1', amount: '', note: '' };
+
+  let wishFilter = 'all';
+  let wishFormOpen = false;
+  let wishDraft = { name: '', who: 'm2', place: '', note: '', photo: '' };
+
+  let packFilter = 'all';
+  let packNewCatOpen = false;
+  let packDraft = { cat: 'doc', name: '', owner: 'EACH' };
+
+  let tlObs = null;
+  let syncClientId = '';
+  let syncLastRoom = '';
+  let syncPushT = null;
+  let syncPushing = false;
+  let syncPulling = false;
+
+  function esc6(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&').replace(/</g, '<')
+      .replace(/>/g, '>').replace(/"/g, '"');
+  }
+
+  let p6ToastT = null;
+  function toast6(msg, warn) {
+    const el = document.getElementById('toast');
+    if (!el) return;
+    const ico = document.getElementById('toast-ico');
+    const txt = document.getElementById('toast-msg') || document.getElementById('toast-message');
+    if (ico) ico.textContent = warn ? '⚠️' : '✅';
+    if (txt) txt.textContent = msg;
+    el.classList.add('show');
+    el.classList.remove('opacity-0');
+    clearTimeout(p6ToastT);
+    p6ToastT = setTimeout(() => el.classList.remove('show'), 2400);
+  }
+
+  function getClientId() {
+    if (syncClientId) return syncClientId;
+    try { syncClientId = localStorage.getItem(CLIENT_ID_KEY) || ('p6_' + Date.now().toString(36)); }
+    catch (e) { syncClientId = 'p6_' + Math.random().toString(36).slice(2, 8); }
+    return syncClientId;
+  }
+
+  function getCityHint() {
+    try {
+      const b = JSON.parse(localStorage.getItem(BASE_STATE_KEY) || '{}');
+      if (b.cityId === 'tokyo') return '東京';
+      if (b.cityId === 'kansai') return '大阪';
+      if (b.cityId === 'hokkaido') return '札幌';
+      if (b.cityId === 'custom' && b.customCity?.title) return b.customCity.title.split(' ')[0];
+    } catch (e) {}
+    return '福岡';
+  }
+
+  function memberName(id, fallbackMap) {
+    if (id === 'BOTH') return '一齊買';
+    if (id === 'EACH') return '各自帶';
+    if (id === 'POOL') return '公費池';
+    const found = db.members.find(m => m.id === id);
+    if (found) return found.name;
+    if (fallbackMap && fallbackMap[id]) return fallbackMap[id];
+    return '成員';
+  }
+
+  function memberSnapshot() {
+    const map = {};
+    db.members.forEach(m => { map[m.id] = m.name; });
+    return map;
+  }
+
+  function ensureDraftMemberIds() {
+    const ids = db.members.map(m => m.id);
+    if (!ids.length) {
+      db.members = [{ id: 'm1', name: '我' }];
+      ids.push('m1');
+    }
+    if (!ids.includes(expDraft.payerId)) expDraft.payerId = ids[0];
+    if (!expDraft.participants.length) expDraft.participants = ids.slice();
+    else expDraft.participants = expDraft.participants.filter(id => ids.includes(id));
+    if (!expDraft.participants.length) expDraft.participants = ids.slice();
+
+    const other = ids.find(id => id !== expDraft.payerId) || ids[0];
+    if (!ids.includes(expDraft.targetId) || (ids.length > 1 && expDraft.targetId === expDraft.payerId)) {
+      expDraft.targetId = other;
+    }
+    if (!ids.includes(setDraft.fromId)) setDraft.fromId = ids[1] || ids[0];
+    if (!ids.includes(setDraft.toId) || (ids.length > 1 && setDraft.toId === setDraft.fromId)) {
+      setDraft.toId = ids.find(id => id !== setDraft.fromId) || ids[0];
+    }
+    if (wishDraft.who !== 'BOTH' && !ids.includes(wishDraft.who)) wishDraft.who = ids[1] || ids[0];
+    if (packDraft.owner !== 'EACH' && !ids.includes(packDraft.owner)) packDraft.owner = 'EACH';
+  }
+
+  // ---------- 載入並自動繼承舊版 v3 / v5 資料 ----------
+  function loadDB() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(P6_KEY) || 'null');
+      const def = defaultData();
+      if (raw && typeof raw === 'object') {
+        db.updatedAt = Number(raw.updatedAt) || 0;
+        db.members = (Array.isArray(raw.members) && raw.members.length) ? raw.members : def.members;
+        db.rate = Number(raw.rate) > 0 ? Number(raw.rate) : 0.051;
+        db.txs = Array.isArray(raw.txs) ? raw.txs : [];
+        db.wishlist = Array.isArray(raw.wishlist) ? raw.wishlist : [];
+        db.packCats = (Array.isArray(raw.packCats) && raw.packCats.length) ? raw.packCats : def.packCats;
+        db.packItems = Array.isArray(raw.packItems) ? raw.packItems : def.packItems;
+        db.stopTags = (raw.stopTags && typeof raw.stopTags === 'object') ? raw.stopTags : {};
+        ensureDraftMemberIds();
+        return;
+      }
+
+      // 首次啟用 v6：無縫遷移舊版 v3 記帳與 v5 購物/執喼/標籤資料
+      const old3 = JSON.parse(localStorage.getItem(OLD_V3_KEY) || 'null');
+      const old5 = JSON.parse(localStorage.getItem(OLD_P5_KEY) || 'null');
+      if (old3 && old3.ledger) {
+        const nA = old3.ledger.nameA && old3.ledger.nameA !== 'A 同學' ? old3.ledger.nameA : '我';
+        const nB = old3.ledger.nameB && old3.ledger.nameB !== 'B 同學' ? old3.ledger.nameB : '旅伴';
+        db.members = [{ id: 'm1', name: nA }, { id: 'm2', name: nB }];
+        if (Number(old3.ledger.rate) > 0) db.rate = Number(old3.ledger.rate);
+        if (Array.isArray(old3.ledger.txs)) {
+          db.txs = old3.ledger.txs.map(tx => {
+            const pId = tx.payer === 'A' ? 'm1' : (tx.payer === 'B' ? 'm2' : 'POOL');
+            const toId = pId === 'm1' ? 'm2' : 'm1';
+            const shares = {};
+            if (tx.splitMode === 'custom') { shares.m1 = Number(tx.shareA) || 0; shares.m2 = Number(tx.shareB) || 0; }
+            return {
+              id: tx.id, ts: tx.ts, type: tx.type, title: tx.title,
+              currency: tx.currency, amount: tx.amount,
+              payerId: pId, fromId: pId, toId: toId,
+              splitMode: tx.splitMode || 'aa',
+              participants: ['m1', 'm2'],
+              targetId: toId,
+              shares,
+              names: { m1: nA, m2: nB }
+            };
+          });
+        }
+      }
+      if (old5) {
+        const mapId = (v) => (v === 'A' ? 'm1' : (v === 'B' ? 'm2' : v));
+        if (Array.isArray(old5.wishlist)) {
+          db.wishlist = old5.wishlist.map(w => Object.assign({}, w, { who: mapId(w.who) }));
+        }
+        if (Array.isArray(old5.packCats) && old5.packCats.length) db.packCats = old5.packCats;
+        if (Array.isArray(old5.packItems)) {
+          db.packItems = old5.packItems.map(p => Object.assign({}, p, { owner: mapId(p.owner) }));
+        }
+        if (old5.stopTags && typeof old5.stopTags === 'object') {
+          Object.keys(old5.stopTags).forEach(k => {
+            const v = old5.stopTags[k];
+            db.stopTags[k] = v === 'a' ? 'm:m1' : (v === 'b' ? 'm:m2' : v);
+          });
+        }
+      }
+    } catch (e) { db = defaultData(); }
+    ensureDraftMemberIds();
+  }
+
+  function saveDB(fromRemote) {
+    if (!fromRemote) db.updatedAt = Date.now();
+    try { localStorage.setItem(P6_KEY, JSON.stringify(db)); }
+    catch (e) { toast6('本機儲存空間接近上限，建議刪除舊參考圖', true); }
+    updateTopStrip();
+    updateShopHub();
+    enhanceTimelineTags();
+    if (!fromRemote) schedulePush6();
+  }
+
+  // ==================== Firebase 自動同步 (/rooms/<room>__pack6.json) ====================
+  function readLiveCfg() {
+    try {
+      const c = JSON.parse(localStorage.getItem(LIVE_CFG_KEY) || '{}');
+      if (c && c.enabled && c.url && c.room) return c;
+    } catch (e) {}
+    return null;
+  }
+
+  function getPack6Endpoint(cfg, sub) {
+    const base = cfg.url.replace(/\/+$/, '') + '/rooms/' + encodeURIComponent(cfg.room + '__pack6');
+    return sub ? (base + '/' + sub + '.json') : (base + '.json');
+  }
+
+  async function pushPack6() {
+    const cfg = readLiveCfg();
+    if (!cfg || syncPushing) return;
+    syncPushing = true;
+    try {
+      const bodyStr = JSON.stringify({
+        updatedAt: db.updatedAt || Date.now(),
+        clientId: getClientId(),
+        members: db.members,
+        rate: db.rate,
+        txs: db.txs,
+        wishlist: db.wishlist,
+        packCats: db.packCats,
+        packItems: db.packItems,
+        stopTags: db.stopTags
+      });
+      const opts = { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: bodyStr, cache: 'no-store' };
+      if (new Blob([bodyStr]).size < 55000) opts.keepalive = true;
+      await fetch(getPack6Endpoint(cfg) + '?_t=' + Date.now(), opts);
+    } catch (e) {
+    } finally { syncPushing = false; }
+  }
+
+  function schedulePush6() {
+    if (!readLiveCfg()) return;
+    clearTimeout(syncPushT);
+    syncPushT = setTimeout(pushPack6, 160);
+  }
+
+  async function pullPack6(forceFull) {
+    const cfg = readLiveCfg();
+    if (!cfg || syncPulling || syncPushing) return;
+    const rKey = cfg.url + '|' + cfg.room;
+    const roomChanged = rKey !== syncLastRoom;
+    syncLastRoom = rKey;
+
+    syncPulling = true;
+    try {
+      if (!forceFull && !roomChanged) {
+        const tr = await fetch(getPack6Endpoint(cfg, 'updatedAt') + '?_t=' + Date.now(), { cache: 'no-store' });
+        if (!tr.ok) return;
+        const rts = await tr.json();
+        if (typeof rts !== 'number' || rts <= db.updatedAt) return;
+      }
+      const res = await fetch(getPack6Endpoint(cfg) + '?_t=' + Date.now(), { cache: 'no-store' });
+      if (!res.ok) return;
+      const remote = await res.json();
+      if (remote && remote.updatedAt) {
+        if (remote.clientId === getClientId() && !roomChanged) return;
+        if (remote.updatedAt > db.updatedAt || roomChanged) {
+          if (Array.isArray(remote.members) && remote.members.length) db.members = remote.members;
+          if (Number(remote.rate) > 0) db.rate = Number(remote.rate);
+          if (Array.isArray(remote.txs)) db.txs = remote.txs;
+          if (Array.isArray(remote.wishlist)) db.wishlist = remote.wishlist;
+          if (Array.isArray(remote.packCats) && remote.packCats.length) db.packCats = remote.packCats;
+          if (Array.isArray(remote.packItems)) db.packItems = remote.packItems;
+          if (remote.stopTags && typeof remote.stopTags === 'object') db.stopTags = remote.stopTags;
+          db.updatedAt = Number(remote.updatedAt) || Date.now();
+          ensureDraftMemberIds();
+          saveDB(true);
+          refreshOpenModals();
+        }
+      } else if (db.updatedAt > 0) {
+        pushPack6();
+      }
+    } catch (e) {
+    } finally { syncPulling = false; }
+  }
+
+  function refreshOpenModals() {
+    if (!document.getElementById('p6-ledger-modal')?.classList.contains('hidden')) renderLedgerModal();
+    if (!document.getElementById('p6-wish-modal')?.classList.contains('hidden')) renderWishModal();
+    if (!document.getElementById('p6-pack-modal')?.classList.contains('hidden')) renderPackModal();
+    if (!document.getElementById('p6-members-modal')?.classList.contains('hidden')) renderMembersModal();
+  }
+
+  // ==================== 多人雙幣自動拆數引擎 ====================
+  function fmtJPY(n) { return '¥' + Math.round(Number(n) || 0).toLocaleString('en-US'); }
+  function fmtHKD(n) { return 'HK$' + (Number(n) || 0).toFixed(1); }
+
+  function calcLedger() {
+    const rate = Number(db.rate) || 0.051;
+    const balance = {};
+    const spend = {};
+    const namesMap = memberSnapshot();
+    db.members.forEach(m => { balance[m.id] = 0; spend[m.id] = 0; });
+    let poolJpy = 0;
+
+    const ensureId = (id, snap) => {
+      if (!id || id === 'POOL') return;
+      if (balance[id] === undefined) balance[id] = 0;
+      if (spend[id] === undefined) spend[id] = 0;
+      if (!namesMap[id] && snap && snap[id]) namesMap[id] = snap[id];
+    };
+
+    db.txs.forEach(tx => {
+      const amt = Number(tx.amount) || 0;
+      if (amt <= 0) return;
+      const toHkd = (v) => (tx.currency === 'HKD' ? v : v * rate);
+      const toJpy = (v) => (tx.currency === 'JPY' ? v : v / rate);
+
+      if (tx.type === 'pool_in') { poolJpy += toJpy(amt); return; }
+      if (tx.type === 'pool_out') {
+        poolJpy -= toJpy(amt);
+        const ids = db.members.map(m => m.id);
+        const each = toHkd(amt) / Math.max(ids.length, 1);
+        ids.forEach(id => { spend[id] = (spend[id] || 0) + each; });
+        return;
+      }
+      if (tx.type === 'settle') {
+        const f = tx.fromId || tx.payerId;
+        const t = tx.toId;
+        ensureId(f, tx.names); ensureId(t, tx.names);
+        const h = toHkd(amt);
+        if (f) balance[f] += h;
+        if (t) balance[t] -= h;
+        return;
+      }
+
+      // expense
+      const payer = tx.payerId;
+      ensureId(payer, tx.names);
+      balance[payer] += toHkd(amt);
+
+      if (tx.splitMode === 'self') {
+        spend[payer] += toHkd(amt);
+        balance[payer] -= toHkd(amt);
+      } else if (tx.splitMode === 'forOther') {
+        const target = tx.targetId || payer;
+        ensureId(target, tx.names);
+        spend[target] += toHkd(amt);
+        balance[target] -= toHkd(amt);
+      } else if (tx.splitMode === 'custom') {
+        const sh = tx.shares || {};
+        Object.keys(sh).forEach(id => {
+          const v = Number(sh[id]) || 0;
+          if (v <= 0) return;
+          ensureId(id, tx.names);
+          spend[id] += toHkd(v);
+          balance[id] -= toHkd(v);
+        });
+      } else {
+        // AA 平分
+        const parts = (Array.isArray(tx.participants) && tx.participants.length) ? tx.participants : db.members.map(m => m.id);
+        const eachHkd = toHkd(amt) / Math.max(parts.length, 1);
+        parts.forEach(id => {
+          ensureId(id, tx.names);
+          spend[id] += eachHkd;
+          balance[id] -= eachHkd;
+        });
+      }
+    });
+
+    // 簡化拆數配對（支援 2 人及多人）
+    const creditors = [];
+    const debtors = [];
+    Object.keys(balance).forEach(id => {
+      const b = balance[id];
+      if (b > 0.05) creditors.push({ id, amt: b });
+      else if (b < -0.05) debtors.push({ id, amt: -b });
+    });
+    creditors.sort((a, b) => b.amt - a.amt);
+    debtors.sort((a, b) => b.amt - a.amt);
+
+    const debts = [];
+    let i = 0, j = 0;
+    while (i < debtors.length && j < creditors.length) {
+      const pay = Math.min(debtors[i].amt, creditors[j].amt);
+      if (pay > 0.05) {
+        debts.push({
+          fromId: debtors[i].id,
+          toId: creditors[j].id,
+          fromName: memberName(debtors[i].id, namesMap),
+          toName: memberName(creditors[j].id, namesMap),
+          hkd: pay,
+          jpy: Math.round(pay / rate)
+        });
+      }
+      debtors[i].amt -= pay;
+      creditors[j].amt -= pay;
+      if (debtors[i].amt <= 0.05) i++;
+      if (creditors[j].amt <= 0.05) j++;
+    }
+
+    return { rate, debts, spend, poolJpy: Math.round(poolJpy), namesMap };
+  }
+
+  // ==================== 成員管理（隨時加人名如 Amy） ====================
+  function addMemberByName(rawName) {
+    const nm = String(rawName || '').trim();
+    if (!nm) { toast6('請輸入人名（例：Amy）', true); return null; }
+    if (db.members.some(m => m.name.toLowerCase() === nm.toLowerCase())) {
+      toast6('「' + nm + '」已經喺名單入面啦', true); return null;
+    }
+    const id = 'm_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 4);
+    db.members.push({ id, name: nm });
+    expDraft.participants.push(id);
+    saveDB(false);
+    toast6('✅ 已加入「' + nm + '」，全 App 即時可用！');
+    return id;
+  }
+
+  function renderMemberEditorInline() {
+    return '<div class="p6-member-panel">' +
+      '<div style="font-size:11px;font-weight:900;color:#0f172a;">👥 自由修改／新增人名（記帳、購物、執喼、行程共通）</div>' +
+      db.members.map(m =>
+        '<div class="p6-member-row">' +
+          '<input class="field-input" type="text" value="' + esc6(m.name) + '" data-p6-ren-m="' + esc6(m.id) + '" placeholder="輸入人名">' +
+          (db.members.length > 1 ? '<button type="button" class="btn btn-danger-soft btn-sm" data-p6-del-m="' + esc6(m.id) + '">🗑</button>' : '') +
+        '</div>'
+      ).join('') +
+      '<div class="p6-member-row">' +
+        '<input id="p6-new-m-inp" class="field-input" type="text" placeholder="輸入新成員名（例：Amy）">' +
+        '<button type="button" class="btn btn-primary btn-sm" id="p6-btn-add-m" style="flex-shrink:0;">＋ 加人</button>' +
+      '</div>' +
+      '<div style="display:flex;align-items:center;gap:6px;padding-top:4px;border-top:1px dashed #cbd5e1;">' +
+        '<span style="font-size:11px;font-weight:800;color:#475569;flex-shrink:0;">匯率 100円 = HK$</span>' +
+        '<input id="p6-rate-inp" class="field-input" type="number" step="0.05" value="' + (db.rate * 100).toFixed(2) + '">' +
+        '<button type="button" class="btn btn-navy btn-sm" id="p6-save-rate" style="flex-shrink:0;">套用</button>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function renderMembersModal() {
+    const box = document.getElementById('p6-members-box');
+    if (!box) return;
+    box.innerHTML =
+      '<div class="modal-head">' +
+        '<div><h3 class="modal-title">👥 管理旅伴人名</h3>' +
+        '<div class="card-sub">直接改名或新增成員（如 Amy），全 App 購物／記帳／執喼即時套用</div></div>' +
+        '<button type="button" class="modal-close" data-p6-close="p6-members-modal">✕</button>' +
+      '</div>' +
+      renderMemberEditorInline() +
+      '<button type="button" class="btn btn-navy btn-full btn-sm" data-p6-close="p6-members-modal">完成</button>';
+  }
+
+  // ==================== 記帳彈窗 ====================
+  function renderLedgerModal() {
+    const box = document.getElementById('p6-ledger-box');
+    if (!box) return;
+    ensureDraftMemberIds();
+    const st = calcLedger();
+
+    const heroHtml = !st.debts.length
+      ? '<div class="sp3-settle-hero clear">' +
+          '<div style="font-size:11px;font-weight:800;opacity:0.9;">✅ 目前結算狀態</div>' +
+          '<div class="sp3-settle-amt">大家已經兩清！</div>' +
+          '<div class="sp3-settle-sub">互不相欠（匯率：100円 = HK$' + (st.rate * 100).toFixed(2) + '）</div>' +
+        '</div>'
+      : '<div class="sp3-settle-hero">' +
+          '<div style="font-size:11px;font-weight:800;opacity:0.9;">⚖️ 自動計數結算（日圓 ⇄ 港元隨時找數）</div>' +
+          st.debts.map((d, idx) =>
+            '<div class="p6-debt-card">' +
+              '<div style="font-size:14px;font-weight:900;">' + esc6(d.fromName) + ' 爭 ' + esc6(d.toName) + '</div>' +
+              '<div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;">' +
+                '<span style="font-size:20px;font-weight:900;">' + fmtJPY(d.jpy) + '</span>' +
+                '<span style="font-size:13px;font-weight:800;background:rgba(255,255,255,0.22);padding:2px 8px;border-radius:999px;">≈ ' + fmtHKD(d.hkd) + '</span>' +
+              '</div>' +
+              '<div class="opt-grid-2">' +
+                '<button type="button" class="btn btn-sm" style="background:#fff;color:#1e3a8a;font-weight:900;" data-p6-qsettle="' + idx + '" data-p6-qcur="JPY">💴 用日圓找數</button>' +
+                '<button type="button" class="btn btn-sm" style="background:#fef3c7;color:#92400e;font-weight:900;" data-p6-qsettle="' + idx + '" data-p6-qcur="HKD">🇭🇰 用港元找數</button>' +
+              '</div>' +
+            '</div>'
+          ).join('') +
+        '</div>';
+
+    let bodyHtml = '';
+    if (ledgerTab === 'add') {
+      const sym = expDraft.currency === 'JPY' ? '¥' : 'HK$';
+      const nAmt = Number(expDraft.amount) || 0;
+      const conv = nAmt > 0 ? (expDraft.currency === 'JPY' ? ('≈ ' + fmtHKD(nAmt * st.rate)) : ('≈ ' + fmtJPY(nAmt / st.rate))) : '';
+
+      let splitExtra = '';
+      if (expDraft.splitMode === 'aa' && db.members.length > 2) {
+        splitExtra = '<div><label class="memo-label">揀邊幾位一齊平分：</label><div class="p6-member-chips">' +
+          db.members.map(m => {
+            const on = expDraft.participants.includes(m.id);
+            return '<button type="button" class="p6-mchip ' + (on ? 'active' : '') + '" data-p6-epart="' + esc6(m.id) + '">' + (on ? '✓ ' : '') + esc6(m.name) + '</button>';
+          }).join('') + '</div></div>';
+      } else if (expDraft.splitMode === 'forOther') {
+        const others = db.members.filter(m => m.id !== expDraft.payerId);
+        splitExtra = '<div><label class="memo-label">幫邊個墊支？</label><div class="p6-member-chips">' +
+          others.map(m => '<button type="button" class="p6-mchip ' + (expDraft.targetId === m.id ? 'active' : '') + '" data-p6-etarget="' + esc6(m.id) + '">👤 ' + esc6(m.name) + '</button>').join('') +
+        '</div></div>';
+      } else if (expDraft.splitMode === 'custom') {
+        splitExtra = '<div class="p6-stat-wrap" style="background:#eef2ff;padding:8px;border-radius:11px;border:1px solid #c7d2fe;">' +
+          db.members.map(m =>
+            '<div><label class="memo-label">' + esc6(m.name) + ' 應付 (' + sym + ')</label>' +
+            '<input class="field-input" type="number" inputmode="decimal" data-p6-share="' + esc6(m.id) + '" value="' + esc6(expDraft.shares[m.id] || '') + '" placeholder="0"></div>'
+          ).join('') + '</div>';
+      }
+
+      bodyHtml =
+        '<div style="display:flex;flex-direction:column;gap:8px;">' +
+          '<div class="opt-grid-2">' +
+            '<div><label class="memo-label">項目名稱</label><input id="p6-exp-title" class="field-input" type="text" value="' + esc6(expDraft.title) + '" placeholder="例：拉麵、買公仔、車飛"></div>' +
+            '<div><label class="memo-label">金額 (' + sym + ') <span id="p6-conv" style="color:#4f46e5;">' + conv + '</span></label><input id="p6-exp-amt" class="field-input" type="number" inputmode="decimal" value="' + esc6(expDraft.amount) + '" placeholder="輸入銀碼"></div>' +
+          '</div>' +
+          '<div><label class="memo-label">1. 今次用咩貨幣畀錢？</label><div class="sp3-seg">' +
+            '<button type="button" class="sp3-seg-btn ' + (expDraft.currency === 'JPY' ? 'active' : '') + '" data-p6-ecur="JPY">💴 日圓 (JPY)</button>' +
+            '<button type="button" class="sp3-seg-btn ' + (expDraft.currency === 'HKD' ? 'active' : '') + '" data-p6-ecur="HKD">🇭🇰 港元 (HKD)</button>' +
+          '</div></div>' +
+          '<div><label class="memo-label">2. 邊個先畀錢？</label><div class="p6-member-chips">' +
+            db.members.map(m => '<button type="button" class="p6-mchip ' + (expDraft.payerId === m.id ? 'active' : '') + '" data-p6-epayer="' + esc6(m.id) + '">👤 ' + esc6(m.name) + '</button>').join('') +
+            '<button type="button" class="p6-mchip" id="p6-quick-open-m">＋ 加人名</button>' +
+          '</div></div>' +
+          '<div><label class="memo-label">3. 呢筆數點樣分？</label><div class="sp3-seg">' +
+            '<button type="button" class="sp3-seg-btn ' + (expDraft.splitMode === 'aa' ? 'active' : '') + '" data-p6-esplit="aa">⚖️ 平分 (AA)</button>' +
+            '<button type="button" class="sp3-seg-btn ' + (expDraft.splitMode === 'forOther' ? 'active' : '') + '" data-p6-esplit="forOther">🤝 幫人全墊支</button>' +
+            '<button type="button" class="sp3-seg-btn ' + (expDraft.splitMode === 'custom' ? 'active' : '') + '" data-p6-esplit="custom">🔢 自訂各自銀碼</button>' +
+            '<button type="button" class="sp3-seg-btn ' + (expDraft.splitMode === 'self' ? 'active' : '') + '" data-p6-esplit="self">🛍️ 自己買(唔計爭)</button>' +
+          '</div></div>' +
+          splitExtra +
+          '<button type="button" class="btn btn-primary btn-full" id="p6-btn-add-exp">➕ 記低呢筆帳</button>' +
+        '</div>';
+    } else if (ledgerTab === 'settle') {
+      const sym = setDraft.currency === 'JPY' ? '¥' : 'HK$';
+      bodyHtml =
+        '<div style="display:flex;flex-direction:column;gap:8px;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:13px;padding:11px;">' +
+          '<div style="font-size:12px;font-weight:900;color:#065f46;">💸 登記還款／找數（自由揀日圓或港元，亦可分次還）</div>' +
+          '<div><label class="memo-label">邊個還錢？</label><div class="p6-member-chips">' +
+            db.members.map(m => '<button type="button" class="p6-mchip ' + (setDraft.fromId === m.id ? 'active-green' : '') + '" data-p6-sfrom="' + esc6(m.id) + '">' + esc6(m.name) + '</button>').join('') +
+          '</div></div>' +
+          '<div><label class="memo-label">還畀邊個？</label><div class="p6-member-chips">' +
+            db.members.filter(m => m.id !== setDraft.fromId).map(m => '<button type="button" class="p6-mchip ' + (setDraft.toId === m.id ? 'active-green' : '') + '" data-p6-sto="' + esc6(m.id) + '">' + esc6(m.name) + '</button>').join('') +
+          '</div></div>' +
+          '<div><label class="memo-label">今次用咩貨幣還？</label><div class="sp3-seg">' +
+            '<button type="button" class="sp3-seg-btn ' + (setDraft.currency === 'JPY' ? 'active' : '') + '" data-p6-scur="JPY">💴 畀日圓 (JPY)</button>' +
+            '<button type="button" class="sp3-seg-btn ' + (setDraft.currency === 'HKD' ? 'active' : '') + '" data-p6-scur="HKD">🇭🇰 轉港元 (HKD)</button>' +
+          '</div></div>' +
+          '<div class="opt-grid-2">' +
+            '<div><label class="memo-label">實還金額 (' + sym + ')</label><input id="p6-set-amt" class="field-input" type="number" inputmode="decimal" value="' + esc6(setDraft.amount) + '" placeholder="輸入銀碼"></div>' +
+            '<div><label class="memo-label">備註（選填）</label><input id="p6-set-note" class="field-input" type="text" value="' + esc6(setDraft.note) + '" placeholder="例：PayMe / 俾現金"></div>' +
+          '</div>' +
+          '<button type="button" class="btn btn-navy btn-full" id="p6-btn-add-settle">✅ 確認還款並扣減欠款</button>' +
+        '</div>';
+    } else {
+      bodyHtml = db.txs.length
+        ? '<div class="sp3-tx-list">' + db.txs.map(tx => {
+            const sym = tx.currency === 'JPY' ? '¥' : 'HK$';
+            const other = tx.currency === 'JPY' ? fmtHKD(tx.amount * st.rate) : fmtJPY(tx.amount / st.rate);
+            const pName = memberName(tx.payerId, tx.names);
+            let sub = '', cls = '';
+            if (tx.type === 'settle') {
+              cls = 'settle';
+              sub = '💸 ' + memberName(tx.fromId || tx.payerId, tx.names) + ' 還畀 ' + memberName(tx.toId, tx.names);
+            } else if (tx.type === 'pool_in') {
+              cls = 'pool'; sub = '🪙 存入公費池';
+            } else if (tx.type === 'pool_out') {
+              cls = 'pool'; sub = '🪙 公費池支出';
+            } else {
+              const modeTxt = tx.splitMode === 'aa' ? '平分 AA'
+                : (tx.splitMode === 'forOther' ? ('幫 ' + memberName(tx.targetId, tx.names) + ' 墊支')
+                : (tx.splitMode === 'self' ? '個人消費' : '自訂分攤'));
+              sub = pName + ' 先畀 · ' + modeTxt;
+            }
+            const dt = new Date(tx.ts || Date.now());
+            const tStr = (dt.getMonth() + 1) + '/' + dt.getDate() + ' ' + String(dt.getHours()).padStart(2, '0') + ':' + String(dt.getMinutes()).padStart(2, '0');
+            return '<div class="sp3-tx-item ' + cls + '">' +
+              '<div style="min-width:0;flex:1;">' +
+                '<div style="font-size:12px;font-weight:900;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc6(tx.title || '旅行消費') + '</div>' +
+                '<div style="font-size:10px;color:#64748b;font-weight:700;margin-top:2px;">' + esc6(sub) + ' · ' + tStr + '</div>' +
+              '</div>' +
+              '<div style="text-align:right;flex-shrink:0;">' +
+                '<div style="font-size:13px;font-weight:900;">' + sym + (tx.currency === 'JPY' ? Math.round(tx.amount).toLocaleString('en-US') : Number(tx.amount).toFixed(1)) + '</div>' +
+                '<div style="font-size:10px;color:#4f46e5;font-weight:700;">≈ ' + other + '</div>' +
+              '</div>' +
+              '<button type="button" class="sp3-mini-btn del" style="padding:4px 7px;" data-p6-del-tx="' + esc6(tx.id) + '">🗑</button>' +
+            '</div>';
+          }).join('') + '</div>'
+        : '<div style="text-align:center;font-size:12px;color:#64748b;padding:18px;background:#f8fafc;border-radius:12px;border:1px dashed #cbd5e1;">暫時未有帳目紀錄</div>';
+    }
+
+    const poolHtml = poolOpen
+      ? '<div class="sp3-pool-box">' +
+          '<div style="display:flex;justify-content:space-between;font-size:12px;font-weight:900;color:#92400e;"><span>🪙 公費現金池（選用）</span><span>餘額：' + fmtJPY(st.poolJpy) + '</span></div>' +
+          '<div class="opt-grid-2"><input id="p6-pool-title" class="field-input" type="text" placeholder="用途"><input id="p6-pool-amt" class="field-input" type="number" inputmode="decimal" placeholder="日圓 (¥)"></div>' +
+          '<div class="opt-grid-2"><button type="button" class="btn btn-outline btn-sm" id="p6-pool-in">＋ 存入公數</button><button type="button" class="btn btn-navy btn-sm" id="p6-pool-out">－ 扣公數消費</button></div>' +
+        '</div>'
+      : '';
+
+    box.innerHTML =
+      '<div class="modal-head">' +
+        '<div><h3 class="modal-title">💰 雙幣記帳與自動拆數</h3><div class="card-sub">自由新增／改人名（如 Amy），日圓港元即時同步計數</div></div>' +
+        '<div style="display:flex;gap:5px;align-items:center;">' +
+          '<button type="button" class="btn btn-soft btn-sm" id="p6-toggle-m">👥 人名/匯率</button>' +
+          '<button type="button" class="modal-close" data-p6-close="p6-ledger-modal">✕</button>' +
+        '</div>' +
+      '</div>' +
+      (membersPanelOpen ? renderMemberEditorInline() : '') +
+      heroHtml +
+      '<div class="p6-stat-wrap">' +
+        db.members.map(m => {
+          const hk = st.spend[m.id] || 0;
+          return '<div class="sp3-stat-card"><div class="sp3-stat-lbl">👤 ' + esc6(m.name) + ' 總花費</div><div class="sp3-stat-v1">' + fmtJPY(hk / st.rate) + '</div><div class="sp3-stat-v2">≈ ' + fmtHKD(hk) + '</div></div>';
+        }).join('') +
+      '</div>' +
+      '<div class="sp3-tabs">' +
+        '<button type="button" class="sp3-tab-btn ' + (ledgerTab === 'add' ? 'active' : '') + '" data-p6-ltab="add">➕ 記一筆</button>' +
+        '<button type="button" class="sp3-tab-btn ' + (ledgerTab === 'settle' ? 'active' : '') + '" data-p6-ltab="settle">💸 還款找數</button>' +
+        '<button type="button" class="sp3-tab-btn ' + (ledgerTab === 'list' ? 'active' : '') + '" data-p6-ltab="list">📋 明細 (' + db.txs.length + ')</button>' +
+      '</div>' +
+      bodyHtml +
+      '<button type="button" class="btn btn-soft btn-sm btn-full" id="p6-toggle-pool">' + (poolOpen ? '▴ 收起公費現金池' : '▾ 展開公費現金池（選用・' + fmtJPY(st.poolJpy) + '）') + '</button>' +
+      poolHtml;
+  }
+
+  // ==================== 購物願望清單（支援自由新增人名如 Amy） ====================
+  function renderWishModal() {
+    const box = document.getElementById('p6-wish-box');
+    if (!box) return;
+    ensureDraftMemberIds();
+
+    const formHtml = wishFormOpen
+      ? '<div style="background:#fdf2f8;border:1px solid #fbcfe8;border-radius:14px;padding:11px;display:flex;flex-direction:column;gap:8px;">' +
+          '<div style="font-size:12px;font-weight:900;color:#9d174d;">➕ 新增想買物品（公仔／精品／手信）</div>' +
+          '<div><label class="memo-label">想買啲咩？ *</label><input id="p6-w-name" class="field-input" type="text" value="' + esc6(wishDraft.name) + '" placeholder="例：限定公仔掛飾、模型、藥妝"></div>' +
+          '<div><label class="memo-label">邊個想買？（可隨時加新名如 Amy）</label>' +
+            '<div class="p6-member-chips" style="margin-bottom:6px;">' +
+              db.members.map(m => '<button type="button" class="p6-mchip ' + (wishDraft.who === m.id ? 'active-pink' : '') + '" data-p6-wwho="' + esc6(m.id) + '">💝 ' + esc6(m.name) + '</button>').join('') +
+              '<button type="button" class="p6-mchip ' + (wishDraft.who === 'BOTH' ? 'active-pink' : '') + '" data-p6-wwho="BOTH">👫 一齊買</button>' +
+            '</div>' +
+            '<div style="display:flex;gap:5px;"><input id="p6-w-new-person" class="field-input" type="text" placeholder="想寫新名？直接打（例：Amy）"><button type="button" class="btn btn-outline btn-sm" id="p6-w-add-person" style="flex-shrink:0;">＋ 加人名</button></div>' +
+          '</div>' +
+          '<div class="opt-grid-2">' +
+            '<div><label class="memo-label">喺邊度買？</label><input id="p6-w-place" class="field-input" type="text" value="' + esc6(wishDraft.place) + '" placeholder="例：天神 PARCO / Donki"></div>' +
+            '<div><label class="memo-label">備註（款式／數量）</label><input id="p6-w-note" class="field-input" type="text" value="' + esc6(wishDraft.note) + '" placeholder="例：粉紅色款 / 2隻"></div>' +
+          '</div>' +
+          '<label class="p4-photo-label" for="p6-w-photo-inp" style="background:#fff;border-color:#f472b6;color:#be185d;">' + (wishDraft.photo ? '📷 已附參考圖（點此更換）' : '📷 上載公仔／貨品參考圖（選填）') + '</label>' +
+          '<input id="p6-w-photo-inp" type="file" accept="image/*" class="hidden">' +
+          (wishDraft.photo ? '<img src="' + wishDraft.photo + '" style="max-height:110px;border-radius:10px;object-fit:contain;background:#fff;border:1px solid #fbcfe8;">' : '') +
+          '<div class="opt-grid-2"><button type="button" class="btn btn-soft btn-sm" id="p6-w-cancel">取消</button><button type="button" class="btn btn-primary btn-sm" id="p6-w-save">✅ 加入清單</button></div>' +
+        '</div>'
+      : '<button type="button" class="btn btn-primary btn-full" id="p6-w-open-form">＋ 新增想買嘅公仔／精品／手信</button>';
+
+    const filters = [
+      { k: 'all', l: '全部 (' + db.wishlist.length + ')' },
+      { k: 'todo', l: '未買 (' + db.wishlist.filter(x => !x.bought).length + ')' }
+    ];
+    db.members.forEach(m => filters.push({ k: m.id, l: m.name }));
+    filters.push({ k: 'BOTH', l: '👫 一齊買' }, { k: 'done', l: '✅ 已買' });
+
+    const filtered = db.wishlist.filter(x => {
+      if (wishFilter === 'todo') return !x.bought;
+      if (wishFilter === 'done') return !!x.bought;
+      if (wishFilter !== 'all') return x.who === wishFilter;
+      return true;
+    }).sort((a, b) => Number(!!a.bought) - Number(!!b.bought) || (b.ts || 0) - (a.ts || 0));
+
+    const listHtml = filtered.length
+      ? filtered.map(it => {
+          const whoTxt = memberName(it.who, it.names);
+          const mapQ = it.place ? ('https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(it.place + ' ' + getCityHint())) : '';
+          return '<div class="p5-item-card ' + (it.bought ? 'done' : '') + '">' +
+            '<div class="p5-item-top">' +
+              '<button type="button" class="p5-chk" data-p6-w-tog="' + esc6(it.id) + '">✓</button>' +
+              '<div style="min-width:0;flex:1;">' +
+                '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:3px;">' +
+                  '<span class="badge" style="background:#fdf2f8;color:#be185d;">💝 ' + esc6(whoTxt) + '</span>' +
+                  (it.place ? '<span class="badge badge-amber">📍 ' + esc6(it.place) + '</span>' : '') +
+                '</div>' +
+                '<div class="p5-item-title">' + esc6(it.name) + '</div>' +
+                (it.note ? '<div style="font-size:11px;color:#64748b;margin-top:2px;">📝 ' + esc6(it.note) + '</div>' : '') +
+              '</div>' +
+              (it.photo ? '<img class="p5-item-thumb" src="' + it.photo + '" data-p5-view-img="' + esc6(it.photo) + '" alt="參考圖">' : '') +
+            '</div>' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;padding-top:4px;border-top:1px dashed #e2e8f0;">' +
+              (mapQ ? '<a href="' + mapQ + '" target="_blank" rel="noopener" class="sp3-mini-btn nav">📍 Google 搵舖頭</a>' : '<span></span>') +
+              '<button type="button" class="sp3-mini-btn del" data-p6-w-del="' + esc6(it.id) + '">🗑 刪除</button>' +
+            '</div>' +
+          '</div>';
+        }).join('')
+      : '<div style="text-align:center;font-size:12px;color:#64748b;padding:18px;background:#f8fafc;border-radius:12px;border:1px dashed #cbd5e1;">暫時未有想買清單，撳上面掣記低心水公仔同邊度買啦！</div>';
+
+    box.innerHTML =
+      '<div class="modal-head">' +
+        '<div><h3 class="modal-title">🛍️ 購物願望清單</h3><div class="card-sub">記低邊個想買、邊間舖買同參考圖（自動雲端同步）</div></div>' +
+        '<div style="display:flex;gap:5px;align-items:center;">' +
+          '<button type="button" class="btn btn-soft btn-sm" id="p6-open-members-btn">👥 改人名</button>' +
+          '<button type="button" class="modal-close" data-p6-close="p6-wish-modal">✕</button>' +
+        '</div>' +
+      '</div>' +
+      formHtml +
+      '<div class="p5-chip-bar no-scrollbar">' +
+        filters.map(f => '<button type="button" class="p5-chip ' + (wishFilter === f.k ? 'active' : '') + '" data-p6-wf="' + esc6(f.k) + '">' + esc6(f.l) + '</button>').join('') +
+      '</div>' +
+      '<div style="display:flex;flex-direction:column;gap:8px;">' + listHtml + '</div>';
+  }
+
+  // ==================== 分類執喼清單（支援自訂人名） ====================
+  function renderPackModal() {
+    const box = document.getElementById('p6-pack-box');
+    if (!box) return;
+    ensureDraftMemberIds();
+
+    const total = db.packItems.length;
+    const doneCnt = db.packItems.filter(x => x.done).length;
+    const pct = total ? Math.round((doneCnt / total) * 100) : 0;
+
+    const pFilters = [{ k: 'all', l: '全部' }, { k: 'todo', l: '未執 (' + (total - doneCnt) + ')' }];
+    db.members.forEach(m => pFilters.push({ k: m.id, l: m.name + ' 負責' }));
+
+    const catsHtml = db.packCats.map(cat => {
+      const items = db.packItems.filter(it => {
+        if (it.cat !== cat.id) return false;
+        if (packFilter === 'todo') return !it.done;
+        if (packFilter !== 'all') return it.owner === packFilter || it.owner === 'EACH';
+        return true;
+      });
+      if (!items.length && packFilter !== 'all') return '';
+      const cDone = items.filter(x => x.done).length;
+      return '<div class="p5-pack-cat">' +
+        '<div class="p5-pack-cat-hd"><span>' + esc6(cat.name) + '</span><span style="font-size:10px;color:#059669;">' + cDone + ' / ' + items.length + '</span></div>' +
+        (items.length
+          ? items.map(it => {
+              const oTxt = it.owner === 'EACH' ? '各自帶' : (memberName(it.owner, it.names) + '帶');
+              return '<div class="p5-pack-row ' + (it.done ? 'done' : '') + '">' +
+                '<button type="button" class="p5-chk" data-p6-pk-tog="' + esc6(it.id) + '">✓</button>' +
+                '<span class="p5-pack-name">' + esc6(it.name) + '</span>' +
+                '<button type="button" class="p5-owner-pill ' + (it.owner === 'EACH' ? 'each' : '') + '" data-p6-pk-cyc="' + esc6(it.id) + '">' + esc6(oTxt) + '</button>' +
+                '<button type="button" class="sp3-mini-btn del" style="padding:3px 6px;" data-p6-pk-del="' + esc6(it.id) + '">✕</button>' +
+              '</div>';
+            }).join('')
+          : '<div style="font-size:11px;color:#94a3b8;">此分類暫無物品</div>') +
+      '</div>';
+    }).join('');
+
+    box.innerHTML =
+      '<div class="modal-head">' +
+        '<div><h3 class="modal-title">🧳 分類執喼清單</h3><div class="card-sub">點按右側人名切換由邊個帶，唔使重複帶重嘢</div></div>' +
+        '<div style="display:flex;gap:5px;align-items:center;">' +
+          '<button type="button" class="btn btn-soft btn-sm" id="p6-open-members-btn">👥 改人名</button>' +
+          '<button type="button" class="modal-close" data-p6-close="p6-pack-modal">✕</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="p5-prog-wrap">' +
+        '<div style="display:flex;justify-content:space-between;font-size:12px;font-weight:900;color:#065f46;"><span>執喼進度：' + doneCnt + ' / ' + total + ' 件</span><span>' + pct + '%</span></div>' +
+        '<div class="p5-prog-track"><div class="p5-prog-fill" style="width:' + pct + '%;"></div></div>' +
+      '</div>' +
+      '<div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:13px;padding:10px;display:flex;flex-direction:column;gap:7px;">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;"><span style="font-size:12px;font-weight:900;color:#0f172a;">➕ 自己加新物品</span><button type="button" class="btn btn-soft btn-sm" id="p6-pk-toggle-nc">' + (packNewCatOpen ? '收起開新類' : '＋ 開新分類') + '</button></div>' +
+        (packNewCatOpen ? '<div style="display:flex;gap:5px;"><input id="p6-pk-nc-inp" class="field-input" type="text" placeholder="新分類名（例：溫泉用品）"><button type="button" class="btn btn-outline btn-sm" id="p6-pk-add-cat" style="flex-shrink:0;">建立</button></div>' : '') +
+        '<div class="opt-grid-2">' +
+          '<select id="p6-pk-cat" class="field-select">' + db.packCats.map(c => '<option value="' + esc6(c.id) + '" ' + (packDraft.cat === c.id ? 'selected' : '') + '>' + esc6(c.name) + '</option>').join('') + '</select>' +
+          '<input id="p6-pk-name" class="field-input" type="text" value="' + esc6(packDraft.name) + '" placeholder="物品名（例：捲髮棒）">' +
+        '</div>' +
+        '<div class="p6-member-chips">' +
+          '<button type="button" class="p6-mchip ' + (packDraft.owner === 'EACH' ? 'active-green' : '') + '" data-p6-pk-own="EACH">👫 各自帶</button>' +
+          db.members.map(m => '<button type="button" class="p6-mchip ' + (packDraft.owner === m.id ? 'active-green' : '') + '" data-p6-pk-own="' + esc6(m.id) + '">👤 ' + esc6(m.name) + ' 帶</button>').join('') +
+        '</div>' +
+        '<button type="button" class="btn btn-primary btn-full btn-sm" id="p6-pk-add-item">＋ 加入執喼清單</button>' +
+      '</div>' +
+      '<div class="p5-chip-bar no-scrollbar">' +
+        pFilters.map(f => '<button type="button" class="p5-chip ' + (packFilter === f.k ? 'active' : '') + '" data-p6-pkf="' + esc6(f.k) + '">' + esc6(f.l) + '</button>').join('') +
+      '</div>' +
+      '<div style="display:flex;flex-direction:column;gap:8px;">' + catsHtml + '</div>';
+  }
+
+  // ==================== 行程必去 / 自訂人名心願標籤 ====================
+  function getPriList() {
+    const arr = ['', 'must'];
+    db.members.forEach(m => arr.push('m:' + m.id));
+    arr.push('skip');
+    return arr;
+  }
+
+  function getPriInfo(code) {
+    if (code === 'must') return { text: '⭐ 必去', cls: 'must' };
+    if (code === 'skip') return { text: '💨 攰可以飛', cls: 'skip' };
+    if (code && code.indexOf('m:') === 0) {
+      const id = code.slice(2);
+      return { text: '💖 ' + memberName(id) + '想去', cls: 'wish' };
+    }
+    return { text: '🏷️ 必去標記', cls: '' };
+  }
+
+  function getStopKey(stopEl) {
+    const p4Id = stopEl.getAttribute('data-p4-stop');
+    if (p4Id) return p4Id;
+    const tog = stopEl.querySelector('[data-toggle-stop]');
+    if (tog) return tog.getAttribute('data-toggle-stop');
+    const title = (stopEl.querySelector('.stop-title, h4')?.textContent || '').trim();
+    return title ? ('st_' + title.slice(0, 40)) : '';
+  }
+
+  function enhanceTimelineTags() {
+    const listEl = document.getElementById('timeline-list') || document.getElementById('timeline-container');
+    if (!listEl) return;
+    if (tlObs) tlObs.disconnect();
+    try {
+      listEl.querySelectorAll('.stop-item').forEach(item => {
+        const key = getStopKey(item);
+        if (!key) return;
+        const card = item.querySelector('.stop-card') || item;
+        const code = db.stopTags[key] || '';
+        const info = getPriInfo(code);
+        let row = card.querySelector('.p6-pri-row');
+        if (!row) {
+          row = document.createElement('div');
+          row.className = 'p6-pri-row';
+          row.setAttribute('data-stop-prop', '1');
+          const tEl = card.querySelector('.stop-title');
+          if (tEl) tEl.insertAdjacentElement('afterend', row);
+          else card.appendChild(row);
+        }
+        row.innerHTML = '<button type="button" class="p6-pri-btn ' + info.cls + '" data-p6-cyc-pri="' + esc6(key) + '">' + esc6(info.text) + '</button>';
+      });
+    } finally {
+      if (tlObs) tlObs.observe(listEl, { childList: true });
+    }
+  }
+
+  // ==================== 版面重整：主頁精簡條 ＋ 搬入「購物動漫」取代舊清單 ====================
+  function updateTopStrip() {
+    const tName = document.getElementById('p6-trip-name');
+    const srcName = document.getElementById('mt-bar-name')?.textContent?.trim();
+    if (tName && srcName) tName.textContent = srcName;
+
+    const lVal = document.getElementById('p6-ledger-val');
+    if (lVal) {
+      const st = calcLedger();
+      if (!st.debts.length) {
+        lVal.textContent = db.txs.length ? ('✅ 已兩清 · ' + db.txs.length + ' 筆') : '記帳 / 拆數';
+      } else {
+        const d = st.debts[0];
+        lVal.textContent = d.fromName + '爭' + d.toName + ' ' + fmtJPY(d.jpy);
+      }
+    }
+  }
+
+  function updateShopHub() {
+    const wEl = document.getElementById('p6-hub-wstat');
+    if (wEl) {
+      const todo = db.wishlist.filter(x => !x.bought).length;
+      wEl.textContent = db.wishlist.length ? ('未買 ' + todo + ' / 共 ' + db.wishlist.length + ' 件') : '記低公仔・邊度買';
+    }
+    const pEl = document.getElementById('p6-hub-pstat');
+    if (pEl) {
+      const done = db.packItems.filter(x => x.done).length;
+      pEl.textContent = '已執 ' + done + ' / ' + db.packItems.length + ' 件';
+    }
+    const mEl = document.getElementById('p6-hub-members');
+    if (mEl) mEl.textContent = '成員：' + db.members.map(m => m.name).join('、');
+  }
+
+  function mountShopHubInShoppingTab() {
+    if (document.getElementById('p6-shop-hub')) return true;
+
+    // 精準搵出「購物動漫」頁原本張「個人購物 & 行李必備清單」卡片並取代佢
+    let oldCard = null;
+    const addBtn = document.getElementById('btn-add-check') || document.getElementById('checklist-list');
+    if (addBtn) oldCard = addBtn.closest('.card') || addBtn.parentElement;
+    if (!oldCard) {
+      const cards = Array.from(document.querySelectorAll('.card, section > div'));
+      oldCard = cards.find(c => /個人購物\s*&\s*行李必備清單/.test(c.textContent || ''));
+    }
+
+    const hub = document.createElement('div');
+    hub.id = 'p6-shop-hub';
+    hub.className = 'p6-shop-hub';
+    hub.innerHTML =
+      '<div class="p6-hub-head">' +
+        '<div>' +
+          '<div class="p6-hub-title">🛍️ 購物願望 ＆ 執喼清單</div>' +
+          '<div id="p6-hub-members" class="p6-hub-sub">成員：我、旅伴</div>' +
+        '</div>' +
+        '<button type="button" class="btn btn-soft btn-sm" id="p6-open-members-btn">👥 改人名 / 加人</button>' +
+      '</div>' +
+      '<div class="p6-hub-grid">' +
+        '<button type="button" class="p6-hub-tile wish" id="p6-open-wish">' +
+          '<span style="font-size:20px;">🛍️</span>' +
+          '<div class="p6-hub-tname">購物願望清單</div>' +
+          '<div id="p6-hub-wstat" class="p6-hub-tstat">記低公仔・邊度買</div>' +
+        '</button>' +
+        '<button type="button" class="p6-hub-tile pack" id="p6-open-pack">' +
+          '<span style="font-size:20px;">🧳</span>' +
+          '<div class="p6-hub-tname">分類執喼清單</div>' +
+          '<div id="p6-hub-pstat" class="p6-hub-tstat">已執 0 件</div>' +
+        '</button>' +
+      '</div>';
+
+    if (oldCard) {
+      oldCard.insertAdjacentElement('beforebegin', hub);
+      oldCard.classList.add('p6-hidden-legacy');
+      updateShopHub();
+      return true;
+    }
+    const shopTab = document.getElementById('tab-shop') || document.getElementById('tab-shopping') || document.getElementById('view-anime');
+    if (shopTab) {
+      shopTab.appendChild(hub);
+      updateShopHub();
+      return true;
+    }
+    return false;
+  }
+
+  function injectUI() {
+    const main = document.querySelector('.app-main') || document.querySelector('main');
+    if (main && !document.getElementById('p6-top-strip')) {
+      const strip = document.createElement('div');
+      strip.id = 'p6-top-strip';
+      strip.className = 'p6-top-strip';
+      strip.innerHTML =
+        '<button type="button" class="p6-top-btn" id="p6-open-trips">' +
+          '<div class="p6-top-ico">🗂️</div>' +
+          '<div class="p6-top-meta"><div class="p6-top-kicker">切換獨立旅程</div><div id="p6-trip-name" class="p6-top-val">我的日本行程</div></div>' +
+        '</button>' +
+        '<button type="button" class="p6-top-btn ledger" id="p6-open-ledger">' +
+          '<div class="p6-top-ico">💰</div>' +
+          '<div class="p6-top-meta"><div class="p6-top-kicker">雙幣記帳拆數</div><div id="p6-ledger-val" class="p6-top-val">記帳 / 拆數</div></div>' +
+        '</button>';
+      main.insertBefore(strip, main.firstChild);
+    }
+
+    mountShopHubInShoppingTab();
+
+    const host = document.querySelector('.app-shell') || document.body;
+    [
+      { id: 'p6-ledger-modal', box: 'p6-ledger-box', z: 112 },
+      { id: 'p6-wish-modal', box: 'p6-wish-box', z: 113 },
+      { id: 'p6-pack-modal', box: 'p6-pack-box', z: 114 },
+      { id: 'p6-members-modal', box: 'p6-members-box', z: 118 }
+    ].forEach(m => {
+      if (!document.getElementById(m.id)) {
+        const el = document.createElement('div');
+        el.id = m.id;
+        el.className = 'modal-backdrop hidden';
+        el.style.zIndex = String(m.z);
+        el.innerHTML = '<div id="' + m.box + '" class="modal-box no-scrollbar"></div>';
+        host.appendChild(el);
+      }
+    });
+  }
+
+  function compressImg(file) {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onerror = () => reject(new Error('fail'));
+      r.onload = (ev) => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('fail'));
+        img.onload = () => {
+          const maxD = 700;
+          let w = img.width, h = img.height;
+          if (w > maxD || h > maxD) {
+            if (w >= h) { h = Math.round(h * (maxD / w)); w = maxD; }
+            else { w = Math.round(w * (maxD / h)); h = maxD; }
+          }
+          const c = document.createElement('canvas');
+          c.width = w; c.height = h;
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(c.toDataURL('image/jpeg', 0.6));
+        };
+        img.src = ev.target.result;
+      };
+      r.readAsDataURL(file);
+    });
+  }
+
+  // ==================== 事件監聽 ====================
+  function bindEvents() {
+    document.addEventListener('click', (e) => {
+      const t = e.target;
+
+      // 頂部精簡按鈕
+      if (t.closest('#p6-open-trips')) { document.getElementById('mt-switcher-bar')?.click(); return; }
+      if (t.closest('#p6-open-ledger')) {
+        renderLedgerModal();
+        document.getElementById('p6-ledger-modal')?.classList.remove('hidden');
+        return;
+      }
+      if (t.closest('#p6-open-wish')) {
+        wishFormOpen = db.wishlist.length === 0;
+        renderWishModal();
+        document.getElementById('p6-wish-modal')?.classList.remove('hidden');
+        return;
+      }
+      if (t.closest('#p6-open-pack')) {
+        renderPackModal();
+        document.getElementById('p6-pack-modal')?.classList.remove('hidden');
+        return;
+      }
+      if (t.closest('#p6-open-members-btn') || t.closest('#p6-quick-open-m')) {
+        renderMembersModal();
+        document.getElementById('p6-members-modal')?.classList.remove('hidden');
+        return;
+      }
+      const clsBtn = t.closest('[data-p6-close]');
+      if (clsBtn) {
+        document.getElementById(clsBtn.getAttribute('data-p6-close'))?.classList.add('hidden');
+        refreshOpenModals();
+        return;
+      }
+
+      // 成員新增 / 刪除 / 匯率
+      if (t.closest('#p6-toggle-m')) { membersPanelOpen = !membersPanelOpen; renderLedgerModal(); return; }
+      if (t.closest('#p6-btn-add-m')) {
+        const inp = document.getElementById('p6-new-m-inp');
+        if (addMemberByName(inp?.value)) {
+          if (inp) inp.value = '';
+          refreshOpenModals();
+        }
+        return;
+      }
+      const delM = t.closest('[data-p6-del-m]');
+      if (delM) {
+        const id = delM.getAttribute('data-p6-del-m');
+        if (db.members.length <= 1) return;
+        db.members = db.members.filter(m => m.id !== id);
+        ensureDraftMemberIds();
+        saveDB(false);
+        refreshOpenModals();
+        toast6('🗑 已移除該成員');
+        return;
+      }
+      if (t.closest('#p6-save-rate')) {
+        const r100 = Number(document.getElementById('p6-rate-inp')?.value);
+        if (r100 > 0) { db.rate = r100 / 100; saveDB(false); refreshOpenModals(); toast6('✅ 已更新匯率'); }
+        return;
+      }
+
+      // 記帳頁籤與選項
+      const ltab = t.closest('[data-p6-ltab]');
+      if (ltab) { ledgerTab = ltab.getAttribute('data-p6-ltab'); renderLedgerModal(); return; }
+      const ecur = t.closest('[data-p6-ecur]');
+      if (ecur) { expDraft.currency = ecur.getAttribute('data-p6-ecur'); renderLedgerModal(); return; }
+      const epay = t.closest('[data-p6-epayer]');
+      if (epay) { expDraft.payerId = epay.getAttribute('data-p6-epayer'); ensureDraftMemberIds(); renderLedgerModal(); return; }
+      const esplit = t.closest('[data-p6-esplit]');
+      if (esplit) { expDraft.splitMode = esplit.getAttribute('data-p6-esplit'); renderLedgerModal(); return; }
+      const epart = t.closest('[data-p6-epart]');
+      if (epart) {
+        const id = epart.getAttribute('data-p6-epart');
+        const i = expDraft.participants.indexOf(id);
+        if (i === -1) expDraft.participants.push(id);
+        else if (expDraft.participants.length > 1) expDraft.participants.splice(i, 1);
+        renderLedgerModal();
+        return;
+      }
+      const etarg = t.closest('[data-p6-etarget]');
+      if (etarg) { expDraft.targetId = etarg.getAttribute('data-p6-etarget'); renderLedgerModal(); return; }
+
+      if (t.closest('#p6-btn-add-exp')) {
+        const title = (document.getElementById('p6-exp-title')?.value || '').trim() || '旅行消費';
+        const amount = Number(document.getElementById('p6-exp-amt')?.value);
+        if (!amount || amount <= 0) { toast6('請輸入大於 0 嘅金額', true); return; }
+        let shares = {};
+        if (expDraft.splitMode === 'custom') {
+          let sum = 0;
+          db.members.forEach(m => { const v = Number(expDraft.shares[m.id]) || 0; shares[m.id] = v; sum += v; });
+          if (Math.abs(sum - amount) > 0.5) { toast6('每人金額總和必須等於 ' + amount, true); return; }
+        }
+        db.txs.unshift({
+          id: 'tx_' + Date.now(), ts: Date.now(), type: 'expense',
+          title, currency: expDraft.currency, amount,
+          payerId: expDraft.payerId, splitMode: expDraft.splitMode,
+          participants: expDraft.participants.slice(),
+          targetId: expDraft.targetId, shares,
+          names: memberSnapshot()
+        });
+        expDraft.title = ''; expDraft.amount = ''; expDraft.shares = {};
+        saveDB(false);
+        renderLedgerModal();
+        toast6('✅ 已記帳並重新計數！');
+        return;
+      }
+
+      // 快捷找數與還款
+      const qs = t.closest('[data-p6-qsettle]');
+      if (qs) {
+        const idx = Number(qs.getAttribute('data-p6-qsettle'));
+        const cur = qs.getAttribute('data-p6-qcur');
+        const d = calcLedger().debts[idx];
+        if (d) {
+          ledgerTab = 'settle';
+          setDraft.fromId = d.fromId;
+          setDraft.toId = d.toId;
+          setDraft.currency = cur;
+          setDraft.amount = cur === 'JPY' ? String(d.jpy) : d.hkd.toFixed(1);
+          setDraft.note = cur === 'JPY' ? '日圓現金找數' : '港元找數';
+          renderLedgerModal();
+        }
+        return;
+      }
+      const sfrom = t.closest('[data-p6-sfrom]');
+      if (sfrom) { setDraft.fromId = sfrom.getAttribute('data-p6-sfrom'); ensureDraftMemberIds(); renderLedgerModal(); return; }
+      const sto = t.closest('[data-p6-sto]');
+      if (sto) { setDraft.toId = sto.getAttribute('data-p6-sto'); renderLedgerModal(); return; }
+      const scur = t.closest('[data-p6-scur]');
+      if (scur) {
+        setDraft.currency = scur.getAttribute('data-p6-scur');
+        const d = calcLedger().debts.find(x => x.fromId === setDraft.fromId && x.toId === setDraft.toId);
+        if (d) setDraft.amount = setDraft.currency === 'JPY' ? String(d.jpy) : d.hkd.toFixed(1);
+        renderLedgerModal();
+        return;
+      }
+      if (t.closest('#p6-btn-add-settle')) {
+        const amt = Number(document.getElementById('p6-set-amt')?.value);
+        if (!amt || amt <= 0) { toast6('請輸入還款金額', true); return; }
+        const note = (document.getElementById('p6-set-note')?.value || '').trim() || (setDraft.currency === 'JPY' ? '日圓找數' : '港元找數');
+        db.txs.unshift({
+          id: 'tx_' + Date.now(), ts: Date.now(), type: 'settle',
+          title: note, currency: setDraft.currency, amount: amt,
+          fromId: setDraft.fromId, toId: setDraft.toId, payerId: setDraft.fromId,
+          names: memberSnapshot()
+        });
+        setDraft.amount = ''; setDraft.note = '';
+        saveDB(false);
+        renderLedgerModal();
+        toast6('💸 已登記還款！');
+        return;
+      }
+
+      if (t.closest('#p6-toggle-pool')) { poolOpen = !poolOpen; renderLedgerModal(); return; }
+      if (t.closest('#p6-pool-in') || t.closest('#p6-pool-out')) {
+        const isIn = !!t.closest('#p6-pool-in');
+        const amt = Number(document.getElementById('p6-pool-amt')?.value);
+        if (!amt || amt <= 0) { toast6('請輸入日圓金額', true); return; }
+        const title = (document.getElementById('p6-pool-title')?.value || '').trim() || (isIn ? '存入公費池' : '公費支出');
+        db.txs.unshift({ id: 'tx_' + Date.now(), ts: Date.now(), type: isIn ? 'pool_in' : 'pool_out', title, currency: 'JPY', amount: amt, payerId: 'POOL' });
+        saveDB(false);
+        renderLedgerModal();
+        toast6(isIn ? '🪙 已存入公費池' : '🪙 已扣公費池');
+        return;
+      }
+      const dtx = t.closest('[data-p6-del-tx]');
+      if (dtx) { db.txs = db.txs.filter(x => x.id !== dtx.getAttribute('data-p6-del-tx')); saveDB(false); renderLedgerModal(); toast6('🗑 已刪除帳目'); return; }
+
+      // 購物清單操作
+      if (t.closest('#p6-w-open-form')) { wishFormOpen = true; wishDraft = { name: '', who: db.members[1]?.id || db.members[0]?.id, place: '', note: '', photo: '' }; renderWishModal(); return; }
+      if (t.closest('#p6-w-cancel')) { wishFormOpen = false; renderWishModal(); return; }
+      const wwho = t.closest('[data-p6-wwho]');
+      if (wwho) { wishDraft.who = wwho.getAttribute('data-p6-wwho'); renderWishModal(); return; }
+      if (t.closest('#p6-w-add-person')) {
+        const inp = document.getElementById('p6-w-new-person');
+        const newId = addMemberByName(inp?.value);
+        if (newId) { wishDraft.who = newId; renderWishModal(); }
+        return;
+      }
+      const wf = t.closest('[data-p6-wf]');
+      if (wf) { wishFilter = wf.getAttribute('data-p6-wf'); renderWishModal(); return; }
+      if (t.closest('#p6-w-save')) {
+        const name = (document.getElementById('p6-w-name')?.value || '').trim();
+        if (!name) { toast6('請輸入想買嘅物品名稱', true); return; }
+        db.wishlist.unshift({
+          id: 'w_' + Date.now(), ts: Date.now(), name,
+          who: wishDraft.who, place: (document.getElementById('p6-w-place')?.value || '').trim(),
+          note: (document.getElementById('p6-w-note')?.value || '').trim(),
+          photo: wishDraft.photo || '', bought: false, names: memberSnapshot()
+        });
+        wishFormOpen = false; wishDraft = { name: '', who: db.members[1]?.id || db.members[0]?.id, place: '', note: '', photo: '' };
+        saveDB(false); renderWishModal(); toast6('🛍️ 已加入購物願望清單！');
+        return;
+      }
+      const wtog = t.closest('[data-p6-w-tog]');
+      if (wtog) { const it = db.wishlist.find(x => x.id === wtog.getAttribute('data-p6-w-tog')); if (it) { it.bought = !it.bought; saveDB(false); renderWishModal(); } return; }
+      const wdel = t.closest('[data-p6-w-del]');
+      if (wdel) { db.wishlist = db.wishlist.filter(x => x.id !== wdel.getAttribute('data-p6-w-del')); saveDB(false); renderWishModal(); return; }
+
+      // 執喼清單操作
+      if (t.closest('#p6-pk-toggle-nc')) { packNewCatOpen = !packNewCatOpen; renderPackModal(); return; }
+      const pkf = t.closest('[data-p6-pkf]');
+      if (pkf) { packFilter = pkf.getAttribute('data-p6-pkf'); renderPackModal(); return; }
+      const pko = t.closest('[data-p6-pk-own]');
+      if (pko) { packDraft.owner = pko.getAttribute('data-p6-pk-own'); renderPackModal(); return; }
+      if (t.closest('#p6-pk-add-cat')) {
+        const nm = (document.getElementById('p6-pk-nc-inp')?.value || '').trim();
+        if (!nm) { toast6('請輸入分類名稱', true); return; }
+        const cid = 'pcat_' + Date.now();
+        db.packCats.push({ id: cid, name: '📦 ' + nm });
+        packDraft.cat = cid; packNewCatOpen = false;
+        saveDB(false); renderPackModal(); toast6('✨ 已開新執喼分類');
+        return;
+      }
+      if (t.closest('#p6-pk-add-item')) {
+        const name = (document.getElementById('p6-pk-name')?.value || '').trim();
+        const cat = document.getElementById('p6-pk-cat')?.value || db.packCats[0]?.id;
+        if (!name) { toast6('請輸入物品名稱', true); return; }
+        db.packItems.unshift({ id: 'pk_' + Date.now(), cat, name, owner: packDraft.owner || 'EACH', done: false, names: memberSnapshot() });
+        packDraft.name = ''; packDraft.cat = cat;
+        saveDB(false); renderPackModal(); toast6('🧳 已加入執喼清單！');
+        return;
+      }
+      const pktog = t.closest('[data-p6-pk-tog]');
+      if (pktog) { const it = db.packItems.find(x => x.id === pktog.getAttribute('data-p6-pk-tog')); if (it) { it.done = !it.done; saveDB(false); renderPackModal(); } return; }
+      const pkcyc = t.closest('[data-p6-pk-cyc]');
+      if (pkcyc) {
+        const it = db.packItems.find(x => x.id === pkcyc.getAttribute('data-p6-pk-cyc'));
+        if (it) {
+          const ord = ['EACH'].concat(db.members.map(m => m.id));
+          it.owner = ord[(ord.indexOf(it.owner || 'EACH') + 1) % ord.length];
+          it.names = memberSnapshot();
+          saveDB(false); renderPackModal();
+        }
+        return;
+      }
+      const pkdel = t.closest('[data-p6-pk-del]');
+      if (pkdel) { db.packItems = db.packItems.filter(x => x.id !== pkdel.getAttribute('data-p6-pk-del')); saveDB(false); renderPackModal(); return; }
+
+      // 行程必去 / 自訂人名心願標籤輪換
+      const pri = t.closest('[data-p6-cyc-pri]');
+      if (pri) {
+        e.stopPropagation();
+        const key = pri.getAttribute('data-p6-cyc-pri');
+        const list = getPriList();
+        const cur = db.stopTags[key] || '';
+        const nxt = list[(list.indexOf(cur) + 1) % list.length];
+        if (nxt) db.stopTags[key] = nxt; else delete db.stopTags[key];
+        saveDB(false);
+        toast6(nxt ? ('已標記：' + getPriInfo(nxt).text) : '已清除標記');
+        return;
+      }
+    });
+
+    document.addEventListener('input', (e) => {
+      const t = e.target;
+      const renM = t.getAttribute && t.getAttribute('data-p6-ren-m');
+      if (renM) {
+        const m = db.members.find(x => x.id === renM);
+        if (m) { m.name = t.value.trim() || '成員'; saveDB(false); }
+        return;
+      }
+      if (t.id === 'p6-exp-title') expDraft.title = t.value;
+      if (t.id === 'p6-exp-amt') {
+        expDraft.amount = t.value;
+        const n = Number(t.value) || 0;
+        const prev = document.getElementById('p6-conv');
+        if (prev) prev.textContent = n > 0 ? (expDraft.currency === 'JPY' ? ('≈ ' + fmtHKD(n * db.rate)) : ('≈ ' + fmtJPY(n / db.rate))) : '';
+      }
+      const shId = t.getAttribute && t.getAttribute('data-p6-share');
+      if (shId) expDraft.shares[shId] = t.value;
+      if (t.id === 'p6-set-amt') setDraft.amount = t.value;
+      if (t.id === 'p6-set-note') setDraft.note = t.value;
+      if (t.id === 'p6-w-name') wishDraft.name = t.value;
+      if (t.id === 'p6-w-place') wishDraft.place = t.value;
+      if (t.id === 'p6-w-note') wishDraft.note = t.value;
+      if (t.id === 'p6-pk-name') packDraft.name = t.value;
+    });
+
+    document.addEventListener('change', async (e) => {
+      const t = e.target;
+      if (t.id === 'p6-pk-cat') packDraft.cat = t.value;
+      if (t.id === 'p6-w-photo-inp') {
+        const f = t.files && t.files[0];
+        if (!f) return;
+        try {
+          toast6('📷 正在處理參考圖...');
+          wishDraft.photo = await compressImg(f);
+          renderWishModal();
+          toast6('✅ 參考圖已加入！');
+        } catch (err) { toast6('圖片讀取失敗', true); }
+        t.value = '';
+      }
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') pullPack6(false);
+    });
+  }
+
+  function boot() {
+    loadDB();
+    injectUI();
+    updateTopStrip();
+    updateShopHub();
+    bindEvents();
+
+    // 確保切換至「購物動漫」或旅伴名稱變更時正確掛載
+    setTimeout(mountShopHubInShoppingTab, 600);
+    const mtName = document.getElementById('mt-bar-name');
+    if (mtName) new MutationObserver(updateTopStrip).observe(mtName, { childList: true, characterData: true, subtree: true });
+
+    const tl = document.getElementById('timeline-list') || document.getElementById('timeline-container');
+    if (tl) {
+      tlObs = new MutationObserver(() => enhanceTimelineTags());
+      enhanceTimelineTags();
+    }
+
+    pullPack6(true);
+    setInterval(() => {
+      if (document.visibilityState !== 'hidden') pullPack6(false);
+    }, 4500);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(boot, 280));
+  else setTimeout(boot, 280);
+})();
+</script>
+<!-- ===== END UPGRADE PACK v6 ===== -->
 </body>
 </html>
