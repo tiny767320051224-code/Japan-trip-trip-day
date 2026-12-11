@@ -10661,5 +10661,296 @@
 })();
 </script>
 <!-- ===== END UPGRADE PACK v6 ===== -->
+  <!-- ===== UPGRADE PACK v7: 美食擲骰仔 / 隨機抽餐廳 (自動配合雷達、分類與營業狀態) ===== -->
+<style>
+  .p7-dice-trigger {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    width: 100%; padding: 11px 13px; border-radius: 14px; text-align: left;
+    background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
+    color: #ffffff; box-shadow: 0 4px 12px rgba(79, 70, 229, 0.28);
+    transition: transform 0.12s ease;
+  }
+  .p7-dice-trigger:active { transform: scale(0.98); }
+  .p7-dt-left { display: flex; align-items: center; gap: 9px; min-width: 0; }
+  .p7-dt-ico {
+    width: 34px; height: 34px; border-radius: 10px; flex-shrink: 0;
+    background: rgba(255, 255, 255, 0.18); font-size: 18px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .p7-dt-title { font-size: 13px; font-weight: 900; line-height: 1.2; }
+  .p7-dt-sub { font-size: 10px; font-weight: 700; opacity: 0.88; margin-top: 2px; }
+  .p7-dt-pill {
+    flex-shrink: 0; padding: 5px 10px; border-radius: 999px;
+    background: #ffffff; color: #4338ca; font-size: 11px; font-weight: 900;
+  }
+
+  .p7-stage {
+    background: linear-gradient(145deg, #0f172a 0%, #1e1b4b 100%);
+    color: #ffffff; border-radius: 18px; padding: 18px 14px;
+    text-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px;
+    min-height: 158px; justify-content: center;
+  }
+  .p7-dice-big { font-size: 40px; line-height: 1; display: inline-block; }
+  .p7-dice-big.spin { animation: p7Spin 0.35s linear infinite; }
+  @keyframes p7Spin {
+    0% { transform: rotate(0deg) scale(1); }
+    50% { transform: rotate(180deg) scale(1.18); }
+    100% { transform: rotate(360deg) scale(1); }
+  }
+  .p7-res-name { font-size: 18px; font-weight: 900; line-height: 1.3; color: #ffffff; }
+  .p7-res-meta { font-size: 11px; color: #cbd5e1; line-height: 1.45; }
+  .p7-res-badges { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; margin-top: 2px; }
+  .p7-opt-row { display: flex; flex-wrap: wrap; gap: 6px; }
+  .p7-tog-chip {
+    padding: 6px 10px; border-radius: 999px; font-size: 11px; font-weight: 800;
+    background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1;
+  }
+  .p7-tog-chip.on { background: #ecfdf5; color: #047857; border-color: #34d399; }
+</style>
+
+<script>
+(function () {
+  'use strict';
+
+  let onlyOpen = true;
+  let avoidMustRes = false;
+  let rolling = false;
+  let rollTimer = null;
+  let lastPickedId = '';
+  let currentWinner = null;
+
+  function esc7(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function getCandidates() {
+    const listEl = document.getElementById('food-list');
+    if (!listEl) return [];
+    const cards = Array.from(listEl.querySelectorAll('.food-card:not(.hidden)'));
+
+    return cards.map(card => {
+      const id = card.getAttribute('data-fly-food') || '';
+      const name = (card.querySelector('.food-name')?.textContent || '').trim();
+      const addr = (card.querySelector('.food-addr')?.textContent || '').replace(/^📍\s*/, '').trim();
+      const sig = (card.querySelector('.food-sig')?.textContent || '').replace(/^🍽️\s*招牌必點：/, '').trim();
+      const fullTxt = card.textContent || '';
+      const isClosed = /今日公休|休息中/.test(fullTxt);
+      const isMustRes = /一定要預約/.test(fullTxt);
+      const gLink = card.querySelector('a.gmap, a.sp3-mini-btn.nav')?.href ||
+        ('https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(name + ' ' + addr));
+
+      const badges = [];
+      card.querySelectorAll('.badge').forEach(b => {
+        const t = (b.textContent || '').trim();
+        if (t && /營業中|截單|公休|休息|現金|刷卡|步行|¥|預約/.test(t) && badges.length < 4) {
+          badges.push(t);
+        }
+      });
+
+      return { id, name, addr, sig, isClosed, isMustRes, gLink, badges, card };
+    }).filter(item => {
+      if (!item.name) return false;
+      if (onlyOpen && item.isClosed) return false;
+      if (avoidMustRes && item.isMustRes) return false;
+      return true;
+    });
+  }
+
+  function renderDiceModal(previewItem) {
+    const box = document.getElementById('p7-dice-box');
+    if (!box) return;
+    const pool = getCandidates();
+    const shown = previewItem || currentWinner;
+
+    let stageHtml = '';
+    if (rolling && shown) {
+      stageHtml =
+        '<div class="p7-dice-big spin">🎲</div>' +
+        '<div style="font-size:11px;font-weight:800;color:#a5b4fc;">幫你揀緊食乜...</div>' +
+        '<div class="p7-res-name">' + esc7(shown.name) + '</div>';
+    } else if (shown) {
+      stageHtml =
+        '<div style="font-size:11px;font-weight:900;color:#fbbf24;letter-spacing:0.05em;">🎉 就決定食呢間！</div>' +
+        '<div class="p7-res-name">' + esc7(shown.name) + '</div>' +
+        (shown.sig ? '<div class="p7-res-meta">🍽️ ' + esc7(shown.sig) + '</div>' : '') +
+        (shown.addr ? '<div class="p7-res-meta" style="opacity:0.8;">📍 ' + esc7(shown.addr) + '</div>' : '') +
+        (shown.badges.length
+          ? '<div class="p7-res-badges">' + shown.badges.map(b => '<span class="badge" style="background:rgba(255,255,255,0.16);color:#f8fafc;">' + esc7(b) + '</span>').join('') + '</div>'
+          : '');
+    } else if (!pool.length) {
+      stageHtml =
+        '<div class="p7-dice-big">😅</div>' +
+        '<div class="p7-res-name" style="font-size:15px;">目前篩選下冇符合嘅餐廳</div>' +
+        '<div class="p7-res-meta">可能而家係深夜休息時段，或者雷達範圍太細。試下關閉「避開公休/休息」再擲！</div>';
+    } else {
+      stageHtml =
+        '<div class="p7-dice-big">🎲</div>' +
+        '<div class="p7-res-name" style="font-size:16px;">準備好喺 ' + pool.length + ' 間餐廳入面抽！</div>' +
+        '<div class="p7-res-meta">已自動套用你目前揀好嘅雷達距離同分類</div>';
+    }
+
+    const actionHtml = (!rolling && currentWinner)
+      ? '<div class="opt-grid-2">' +
+          '<a class="btn btn-primary btn-sm" href="' + esc7(currentWinner.gLink) + '" target="_blank" rel="noopener">🗺️ Google 導航</a>' +
+          '<button type="button" class="btn btn-outline btn-sm" id="p7-btn-fly">📍 地圖睇位置</button>' +
+        '</div>' +
+        '<div class="opt-grid-2">' +
+          '<button type="button" class="btn btn-teal btn-sm" id="p7-btn-to-itin">📅 直接加去行程</button>' +
+          '<button type="button" class="btn btn-navy btn-sm" id="p7-btn-roll">🎲 再擲多次</button>' +
+        '</div>'
+      : '<button type="button" class="btn btn-primary btn-full" id="p7-btn-roll" ' + (rolling || !pool.length ? 'disabled' : '') + '>' +
+          (rolling ? '🎲 滾動抽籤中...' : ('🎲 立即擲骰仔（候選 ' + pool.length + ' 間）')) +
+        '</button>';
+
+    box.innerHTML =
+      '<div class="modal-head">' +
+        '<div><h3 class="modal-title">🎲 唔知食乜？美食擲骰仔</h3>' +
+        '<div class="card-sub">自動跟隨你目前嘅雷達範圍同自訂分類抽籤</div></div>' +
+        '<button type="button" class="modal-close" id="p7-close">✕</button>' +
+      '</div>' +
+      '<div class="p7-opt-row">' +
+        '<button type="button" class="p7-tog-chip ' + (onlyOpen ? 'on' : '') + '" id="p7-tog-open">' + (onlyOpen ? '✓ ' : '') + '🟢 避開公休／休息中</button>' +
+        '<button type="button" class="p7-tog-chip ' + (avoidMustRes ? 'on' : '') + '" id="p7-tog-res">' + (avoidMustRes ? '✓ ' : '') + '🚶 避開一定要預約</button>' +
+      '</div>' +
+      '<div class="p7-stage">' + stageHtml + '</div>' +
+      actionHtml;
+  }
+
+  function startRoll() {
+    if (rolling) return;
+    let pool = getCandidates();
+    if (!pool.length) {
+      currentWinner = null;
+      renderDiceModal();
+      return;
+    }
+
+    // 盡量避免連續兩次抽中同一間
+    let pickPool = pool.length > 1 ? pool.filter(x => x.id !== lastPickedId) : pool;
+    if (!pickPool.length) pickPool = pool;
+    const finalPick = pickPool[Math.floor(Math.random() * pickPool.length)];
+
+    rolling = true;
+    currentWinner = null;
+    let step = 0;
+    const totalSteps = 13;
+
+    clearInterval(rollTimer);
+    rollTimer = setInterval(() => {
+      step++;
+      if (step < totalSteps) {
+        const rnd = pool[Math.floor(Math.random() * pool.length)];
+        renderDiceModal(rnd);
+      } else {
+        clearInterval(rollTimer);
+        rolling = false;
+        currentWinner = finalPick;
+        lastPickedId = finalPick.id;
+        renderDiceModal();
+      }
+    }, 80);
+  }
+
+  function injectDiceUI() {
+    const foodList = document.getElementById('food-list');
+    if (foodList && !document.getElementById('p7-dice-trigger')) {
+      const btn = document.createElement('button');
+      btn.id = 'p7-dice-trigger';
+      btn.type = 'button';
+      btn.className = 'p7-dice-trigger';
+      btn.innerHTML =
+        '<div class="p7-dt-left">' +
+          '<div class="p7-dt-ico">🎲</div>' +
+          '<div style="min-width:0;">' +
+            '<div class="p7-dt-title">唔知食乜？擲骰仔決定！</div>' +
+            '<div class="p7-dt-sub">自動跟隨目前距離、分類抽籤・避開公休</div>' +
+          '</div>' +
+        '</div>' +
+        '<span class="p7-dt-pill">即抽</span>';
+
+      const sortRow = document.querySelector('#tab-food .sort-row');
+      if (sortRow) sortRow.insertAdjacentElement('afterend', btn);
+      else foodList.insertAdjacentElement('beforebegin', btn);
+    }
+
+    const host = document.querySelector('.app-shell') || document.body;
+    if (!document.getElementById('p7-dice-modal')) {
+      const m = document.createElement('div');
+      m.id = 'p7-dice-modal';
+      m.className = 'modal-backdrop hidden';
+      m.style.zIndex = '115';
+      m.innerHTML = '<div id="p7-dice-box" class="modal-box no-scrollbar"></div>';
+      host.appendChild(m);
+    }
+  }
+
+  function bindDiceEvents() {
+    document.addEventListener('click', (e) => {
+      const t = e.target;
+
+      if (t.closest('#p7-dice-trigger')) {
+        currentWinner = null;
+        // 如果目前時段冇營業中餐廳（例如深夜試玩），自動提示或容許即刻抽
+        if (onlyOpen && !getCandidates().length) onlyOpen = false;
+        renderDiceModal();
+        document.getElementById('p7-dice-modal')?.classList.remove('hidden');
+        if (getCandidates().length) startRoll();
+        return;
+      }
+
+      if (t.closest('#p7-close') || t.id === 'p7-dice-modal') {
+        clearInterval(rollTimer);
+        rolling = false;
+        document.getElementById('p7-dice-modal')?.classList.add('hidden');
+        return;
+      }
+
+      if (t.closest('#p7-tog-open')) {
+        onlyOpen = !onlyOpen;
+        currentWinner = null;
+        renderDiceModal();
+        return;
+      }
+
+      if (t.closest('#p7-tog-res')) {
+        avoidMustRes = !avoidMustRes;
+        currentWinner = null;
+        renderDiceModal();
+        return;
+      }
+
+      if (t.closest('#p7-btn-roll')) {
+        startRoll();
+        return;
+      }
+
+      if (t.closest('#p7-btn-fly') && currentWinner) {
+        document.getElementById('p7-dice-modal')?.classList.add('hidden');
+        currentWinner.card.click();
+        return;
+      }
+
+      if (t.closest('#p7-btn-to-itin') && currentWinner) {
+        const addBtn = currentWinner.card.querySelector('.p4-add-itin-btn');
+        document.getElementById('p7-dice-modal')?.classList.add('hidden');
+        if (addBtn) addBtn.click();
+        else currentWinner.card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+    });
+  }
+
+  function bootDice() {
+    injectDiceUI();
+    bindDiceEvents();
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(bootDice, 320));
+  else setTimeout(bootDice, 320);
+})();
+</script>
+<!-- ===== END UPGRADE PACK v7 ===== -->
 </body>
 </html>
