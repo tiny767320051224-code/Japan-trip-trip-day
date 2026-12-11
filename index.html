@@ -11566,5 +11566,1459 @@
 })();
 </script>
 <!-- ===== END UPGRADE PACK v8 ===== -->
+  <!-- ===== UPGRADE PACK v9: 截圖 AI 自動識店並自由揀填入目的地 (美食/購物攻略/願望清單/每日行程) ===== -->
+<style>
+  .fab-scan {
+    background: linear-gradient(135deg, #ec4899 0%, #8b5cf6 100%);
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+  }
+  .p9-key-bar {
+    background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 13px;
+    padding: 9px 10px; display: flex; flex-direction: column; gap: 6px;
+  }
+  .p9-key-bar.ready {
+    background: #ecfdf5; border-color: #a7f3d0;
+    flex-direction: row; align-items: center; justify-content: space-between;
+  }
+  .p9-upload-zone {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
+    padding: 14px 12px; border-radius: 15px; cursor: pointer; text-align: center;
+    background: linear-gradient(135deg, #fdf2f8 0%, #eef2ff 100%);
+    border: 2px dashed #818cf8; color: #3730a3;
+  }
+  .p9-preview-wrap { position: relative; border-radius: 12px; overflow: hidden; border: 1px solid #cbd5e1; background: #0f172a; }
+  .p9-preview-img { width: 100%; max-height: 170px; object-fit: contain; display: block; }
+  .p9-status {
+    font-size: 12px; font-weight: 800; padding: 9px 11px; border-radius: 12px;
+    background: #eef2ff; color: #4338ca; border: 1px solid #c7d2fe; line-height: 1.45;
+  }
+  .p9-status.err { background: #fef2f2; color: #dc2626; border-color: #fecaca; }
+  .p9-item-card {
+    background: #ffffff; border: 1.5px solid #cbd5e1; border-radius: 16px;
+    padding: 11px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .p9-item-card.saved { background: #f0fdf4; border-color: #86efac; opacity: 0.78; }
+  .p9-dest-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; }
+  .p9-dest-btn {
+    padding: 6px 5px; border-radius: 10px; font-size: 11px; font-weight: 800;
+    background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; text-align: center;
+  }
+  .p9-dest-btn.active { background: #4f46e5; color: #ffffff; border-color: #4f46e5; }
+  .p9-sub-box {
+    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 11px;
+    padding: 8px; display: flex; flex-direction: column; gap: 6px;
+  }
+</style>
+
+<script>
+(function () {
+  'use strict';
+
+  const API_KEY_STORAGE = 'jttd_gemini_key';
+  const V3_KEY = 'jttd_super_v3_data';
+  const V6_KEY = 'jttd_pack6_unified_v1';
+  const BASE_KEY = 'japan_trip_trip_day_v1';
+
+  let editKeyOpen = false;
+  let previewDataUrl = '';
+  let scanning = false;
+  let statusMsg = '';
+  let statusErr = false;
+  let items = []; // [{ uid, name, addr, pay, note, res, dest:'food'|'guide'|'wish'|'itin', foodCatId, guideTag, wishWho, itinDayIdx, itinTime, saved:false }]
+
+  function esc9(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&').replace(/</g, '<')
+      .replace(/>/g, '>').replace(/"/g, '"');
+  }
+
+  let t9 = null;
+  function toast9(msg, warn) {
+    const el = document.getElementById('toast');
+    if (!el) return;
+    const ico = document.getElementById('toast-ico');
+    const txt = document.getElementById('toast-msg') || document.getElementById('toast-message');
+    if (ico) ico.textContent = warn ? '⚠️' : '✅';
+    if (txt) txt.textContent = msg;
+    el.classList.add('show');
+    el.classList.remove('opacity-0');
+    clearTimeout(t9);
+    t9 = setTimeout(() => el.classList.remove('show'), 2600);
+  }
+
+  function getApiKey() {
+    try { return (localStorage.getItem(API_KEY_STORAGE) || '').trim(); } catch (e) { return ''; }
+  }
+  function saveApiKey(k) {
+    try { localStorage.setItem(API_KEY_STORAGE, String(k || '').trim()); } catch (e) {}
+  }
+
+  function getFoodCategories() {
+    try {
+      const v3 = JSON.parse(localStorage.getItem(V3_KEY) || 'null');
+      if (v3 && v3.food && Array.isArray(v3.food.categories) && v3.food.categories.length) {
+        return v3.food.categories;
+      }
+    } catch (e) {}
+    return [
+      { id: 'video', name: '影片平替' },
+      { id: 'famous', name: '博多熱門名店' },
+      { id: 'yufuin', name: '由布院名物' },
+      { id: 'tabelog', name: 'Tabelog高分' }
+    ];
+  }
+
+  function getMembers() {
+    try {
+      const v6 = JSON.parse(localStorage.getItem(V6_KEY) || 'null');
+      if (v6 && Array.isArray(v6.members) && v6.members.length) return v6.members;
+    } catch (e) {}
+    return [{ id: 'm1', name: '我' }, { id: 'm2', name: '旅伴' }];
+  }
+
+  function getTotalDays() {
+    const pills = document.querySelectorAll('#day-strip .day-pill');
+    if (pills.length >= 2) return pills.length;
+    try {
+      const b = JSON.parse(localStorage.getItem(BASE_KEY) || '{}');
+      if (b.cityId === 'custom' && b.customCity?.days?.length) return b.customCity.days.length;
+      if (b.cityId === 'fukuoka') return 8;
+    } catch (e) {}
+    return 5;
+  }
+
+  function getCurrentDayIdx() {
+    const act = document.querySelector('#day-strip .day-pill.active');
+    if (act) return parseInt(act.getAttribute('data-day-idx'), 10) || 0;
+    return 0;
+  }
+
+  function compressForVision(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('讀取圖片失敗'));
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('不支援此圖片格式'));
+        img.onload = () => {
+          const maxD = 1280;
+          let w = img.width, h = img.height;
+          if (w > maxD || h > maxD) {
+            if (w >= h) { h = Math.round(h * (maxD / w)); w = maxD; }
+            else { w = Math.round(w * (maxD / h)); h = maxD; }
+          }
+          const c = document.createElement('canvas');
+          c.width = w; c.height = h;
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          const dataUrl = c.toDataURL('image/jpeg', 0.82);
+          const base64 = dataUrl.split(',')[1];
+          resolve({ dataUrl, base64, mimeType: 'image/jpeg' });
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function callGeminiVision(apiKey, base64, mimeType) {
+    const prompt =
+      '請仔細辨識這張旅遊截圖（可能是 IG Reels、YouTube、地圖或購物分享）內所有提及的餐廳、店舖、商場、景點或想買的商品。' +
+      '請以香港繁體中文整理，嚴格只回傳 JSON 陣列（不要任何 Markdown 或額外說明文字），格式如下：' +
+      '[{"name":"店舖、餐廳、景點或商品名稱（保留原日文名更好）","dest":"food或guide或wish或itin（餐廳美食用food，商場/動漫店/超市用guide，公仔/手信/特定商品用wish，純觀光景點用itin）","addr":"地址、車站或地區（如圖中有顯示，無則留空）","pay":"價位或付款提示（如圖中有顯示，無則留空）","note":"招牌菜、必買重點、營業時間或公休等簡短重點","res":"must或rec或none（若圖中強調必預約填must，建議預約填rec，其餘填none）"}]';
+
+    const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+    let lastErr = '';
+
+    for (const model of models) {
+      const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + encodeURIComponent(apiKey);
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{
+            parts: [
+              { text: prompt },
+              { inline_data: { mime_type: mimeType, data: base64 } }
+            ]
+          }]
+        })
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        lastErr = data?.error?.message || ('HTTP ' + res.status);
+        if (res.status === 400 || res.status === 403) throw new Error('API Key 無效或權限不足：' + lastErr);
+        continue;
+      }
+
+      const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      if (!txt) { lastErr = 'AI 未能回傳辨識結果'; continue; }
+
+      const cleaned = txt.replace(/```json/gi, '').replace(/```/g, '').trim();
+      const sIdx = cleaned.indexOf('[');
+      const eIdx = cleaned.lastIndexOf(']');
+      const jsonStr = (sIdx !== -1 && eIdx !== -1) ? cleaned.slice(sIdx, eIdx + 1) : cleaned;
+      const parsed = JSON.parse(jsonStr);
+      if (Array.isArray(parsed)) return parsed;
+      if (parsed && typeof parsed === 'object') return [parsed];
+    }
+    throw new Error(lastErr || '辨識失敗，請重試');
+  }
+
+  // ==================== 寫入各個現有模組（直接透過現有介面同步寫入＋自動推上 Firebase） ====================
+  function dispatchItem(it) {
+    const name = (it.name || '').trim();
+    if (!name) { toast9('請先填寫名稱', true); return false; }
+
+    if (it.dest === 'food') {
+      const openBtn = document.getElementById('sp3-btn-open-add');
+      if (!openBtn) { toast9('搵唔到美食新增功能', true); return false; }
+      openBtn.click();
+
+      // 切換到用戶揀好嘅自訂分類
+      const catChips = Array.from(document.querySelectorAll('#sp3-food-modal [data-sp3-add-cat]'));
+      catChips.forEach(btn => {
+        const cid = btn.getAttribute('data-sp3-add-cat');
+        const isChecked = (btn.textContent || '').trim().startsWith('✓');
+        if (cid === it.foodCatId && !isChecked) btn.click();
+        else if (cid !== it.foodCatId && isChecked) btn.click();
+      });
+
+      const nEl = document.getElementById('sp3-add-name');
+      const aEl = document.getElementById('sp3-add-addr');
+      const rEl = document.getElementById('sp3-add-res');
+      const pEl = document.getElementById('sp3-add-pay');
+      const ntEl = document.getElementById('sp3-add-note');
+      if (nEl) nEl.value = name;
+      if (aEl) aEl.value = it.addr || '';
+      if (rEl && it.res) rEl.value = it.res;
+      if (pEl) pEl.value = it.pay || '';
+      if (ntEl) ntEl.value = it.note || '';
+
+      document.getElementById('sp3-btn-save-food')?.click();
+      return true;
+    }
+
+    if (it.dest === 'guide') {
+      const addGuideBtn = document.getElementById('p8-btn-add-guide');
+      if (!addGuideBtn) {
+        toast9('請先安裝 UPGRADE PACK v8 先可以新增購物攻略，或改揀「購物願望清單」', true);
+        return false;
+      }
+      addGuideBtn.click();
+      const nEl = document.getElementById('p8-g-name');
+      const tEl = document.getElementById('p8-g-tag');
+      const aEl = document.getElementById('p8-g-addr');
+      const dEl = document.getElementById('p8-g-desc');
+      if (nEl) nEl.value = name;
+      if (tEl) tEl.value = it.guideTag || '🛍️ 必逛掃貨';
+      if (aEl) aEl.value = it.addr || '';
+      if (dEl) dEl.value = [it.pay ? ('價位/付款：' + it.pay) : '', it.note || ''].filter(Boolean).join(' · ');
+      document.getElementById('p8-btn-save-guide')?.click();
+      return true;
+    }
+
+    if (it.dest === 'wish') {
+      const openWish = document.getElementById('p6-open-wish');
+      if (!openWish) { toast9('搵唔到購物願望清單模組', true); return false; }
+      openWish.click();
+      const openForm = document.getElementById('p6-w-open-form');
+      if (openForm) openForm.click();
+
+      const whoBtn = document.querySelector('#p6-wish-modal [data-p6-wwho="' + CSS.escape(it.wishWho || 'BOTH') + '"]');
+      if (whoBtn) whoBtn.click();
+
+      const nEl = document.getElementById('p6-w-name');
+      const pEl = document.getElementById('p6-w-place');
+      const ntEl = document.getElementById('p6-w-note');
+      if (nEl) nEl.value = name;
+      if (pEl) pEl.value = it.addr || '';
+      if (ntEl) ntEl.value = [it.pay || '', it.note || ''].filter(Boolean).join(' · ');
+
+      document.getElementById('p6-w-save')?.click();
+      document.getElementById('p6-wish-modal')?.classList.add('hidden');
+      return true;
+    }
+
+    if (it.dest === 'itin') {
+      const curAct = document.querySelector('#day-strip .day-pill.active');
+      const prevIdx = curAct ? curAct.getAttribute('data-day-idx') : null;
+      const targetDayBtn = document.querySelector('#day-strip [data-day-idx="' + it.itinDayIdx + '"]');
+      if (targetDayBtn) targetDayBtn.click();
+
+      const tmEl = document.getElementById('new-stop-time');
+      const tiEl = document.getElementById('new-stop-title');
+      const caEl = document.getElementById('new-stop-cash');
+      const ntEl = document.getElementById('new-stop-note');
+      if (tmEl) tmEl.value = (it.itinTime || '').trim() || '彈性';
+      if (tiEl) tiEl.value = name;
+      if (caEl) {
+        const m = String(it.pay || '').replace(/,/g, '').match(/\d+/);
+        caEl.value = m ? m[0] : '';
+      }
+      if (ntEl) ntEl.value = [it.addr ? ('📍 ' + it.addr) : '', it.note || ''].filter(Boolean).join(' · ');
+
+      document.getElementById('btn-save-new-stop')?.click();
+
+      if (prevIdx !== null && String(prevIdx) !== String(it.itinDayIdx)) {
+        document.querySelector('#day-strip [data-day-idx="' + prevIdx + '"]')?.click();
+      }
+      return true;
+    }
+
+    return false;
+  }
+
+  // ==================== 介面渲染 ====================
+  function renderModal() {
+    const box = document.getElementById('p9-modal-box');
+    if (!box) return;
+
+    const apiKey = getApiKey();
+    const foodCats = getFoodCategories();
+    const members = getMembers();
+    const totalDays = getTotalDays();
+
+    const keyBarHtml = (apiKey && !editKeyOpen)
+      ? '<div class="p9-key-bar ready">' +
+          '<span style="font-size:11px;font-weight:800;color:#047857;">🔑 已設定 Gemini API Key（僅存本機）</span>' +
+          '<button type="button" class="btn btn-soft btn-sm" id="p9-btn-edit-key" style="padding:3px 8px;">更改</button>' +
+        '</div>'
+      : '<div class="p9-key-bar">' +
+          '<div style="font-size:11px;font-weight:900;color:#0f172a;">🔑 填入免費 Gemini API Key 即可自動識圖</div>' +
+          '<div style="font-size:10px;color:#64748b;line-height:1.4;">只儲存在你手機本機、唔會上傳 GitHub。可到 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="color:#4f46e5;text-decoration:underline;font-weight:800;">Google AI Studio</a> 免費建立一條 Key。</div>' +
+          '<div style="display:flex;gap:6px;">' +
+            '<input id="p9-key-input" class="field-input" type="password" value="' + esc9(apiKey) + '" placeholder="貼上 AIza... 開頭嘅 API Key">' +
+            '<button type="button" class="btn btn-navy btn-sm" id="p9-btn-save-key" style="flex-shrink:0;">儲存</button>' +
+          '</div>' +
+        '</div>';
+
+    const itemsHtml = items.map((it, idx) => {
+      let subHtml = '';
+      if (it.dest === 'food') {
+        subHtml =
+          '<div class="p9-sub-box">' +
+            '<div class="opt-grid-2">' +
+              '<div><label class="memo-label">放入邊個美食分類？</label>' +
+              '<select class="field-select" data-p9-f="foodCatId" data-p9-i="' + idx + '">' +
+                foodCats.map(c => '<option value="' + esc9(c.id) + '" ' + (it.foodCatId === c.id ? 'selected' : '') + '>' + esc9(c.name) + '</option>').join('') +
+              '</select></div>' +
+              '<div><label class="memo-label">預約狀態</label>' +
+              '<select class="field-select" data-p9-f="res" data-p9-i="' + idx + '">' +
+                '<option value="none" ' + (it.res === 'none' ? 'selected' : '') + '>🟢 唔使預約</option>' +
+                '<option value="rec" ' + (it.res === 'rec' ? 'selected' : '') + '>🟠 推介預約</option>' +
+                '<option value="must" ' + (it.res === 'must' ? 'selected' : '') + '>🔴 一定要預約</option>' +
+                '<option value="booked" ' + (it.res === 'booked' ? 'selected' : '') + '>✅ 已預約</option>' +
+              '</select></div>' +
+            '</div>' +
+          '</div>';
+      } else if (it.dest === 'guide') {
+        subHtml =
+          '<div class="p9-sub-box">' +
+            '<label class="memo-label">購物攻略標籤</label>' +
+            '<input class="field-input" type="text" value="' + esc9(it.guideTag) + '" data-p9-f="guideTag" data-p9-i="' + idx + '" placeholder="例：🛍️ 必逛掃貨 / 🧸 公仔周邊">' +
+          '</div>';
+      } else if (it.dest === 'wish') {
+        subHtml =
+          '<div class="p9-sub-box">' +
+            '<label class="memo-label">邊個想買？</label>' +
+            '<select class="field-select" data-p9-f="wishWho" data-p9-i="' + idx + '">' +
+              members.map(m => '<option value="' + esc9(m.id) + '" ' + (it.wishWho === m.id ? 'selected' : '') + '>💝 ' + esc9(m.name) + '</option>').join('') +
+              '<option value="BOTH" ' + (it.wishWho === 'BOTH' ? 'selected' : '') + '>👫 一齊買</option>' +
+            '</select>' +
+          '</div>';
+      } else {
+        const dayOpts = [];
+        for (let d = 0; d < totalDays; d++) {
+          dayOpts.push('<option value="' + d + '" ' + (Number(it.itinDayIdx) === d ? 'selected' : '') + '>Day ' + (d + 1) + '</option>');
+        }
+        subHtml =
+          '<div class="p9-sub-box">' +
+            '<div class="opt-grid-2">' +
+              '<div><label class="memo-label">排入邊一日？</label><select class="field-select" data-p9-f="itinDayIdx" data-p9-i="' + idx + '">' + dayOpts.join('') + '</select></div>' +
+              '<div><label class="memo-label">預計時間</label><input class="field-input" type="text" value="' + esc9(it.itinTime) + '" data-p9-f="itinTime" data-p9-i="' + idx + '" placeholder="例：15:00"></div>' +
+            '</div>' +
+          '</div>';
+      }
+
+      return '<div class="p9-item-card ' + (it.saved ? 'saved' : '') + '">' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">' +
+          '<span class="badge ' + (it.saved ? 'badge-emerald' : 'badge-indigo') + '">' + (it.saved ? '✅ 已成功填入' : ('辨識結果 #' + (idx + 1))) + '</span>' +
+          '<button type="button" class="btn btn-danger-soft btn-sm" style="padding:2px 7px;font-size:10px;" data-p9-del="' + idx + '">移除</button>' +
+        '</div>' +
+        '<div><label class="memo-label">店舖／餐廳／物品名稱 *</label>' +
+        '<input class="field-input" type="text" value="' + esc9(it.name) + '" data-p9-f="name" data-p9-i="' + idx + '" placeholder="店名或商品名稱"></div>' +
+        '<div class="opt-grid-2">' +
+          '<div><label class="memo-label">地址／邊度買</label><input class="field-input" type="text" value="' + esc9(it.addr) + '" data-p9-f="addr" data-p9-i="' + idx + '" placeholder="選填"></div>' +
+          '<div><label class="memo-label">價位／付款</label><input class="field-input" type="text" value="' + esc9(it.pay) + '" data-p9-f="pay" data-p9-i="' + idx + '" placeholder="選填"></div>' +
+        '</div>' +
+        '<div><label class="memo-label">重點備註</label>' +
+        '<input class="field-input" type="text" value="' + esc9(it.note) + '" data-p9-f="note" data-p9-i="' + idx + '" placeholder="招牌菜、必買款式、營業時間..."></div>' +
+        '<div>' +
+          '<label class="memo-label">👉 揀填入去邊度？</label>' +
+          '<div class="p9-dest-grid">' +
+            '<button type="button" class="p9-dest-btn ' + (it.dest === 'food' ? 'active' : '') + '" data-p9-dest="food" data-p9-i="' + idx + '">🍽️ 美食地圖</button>' +
+            '<button type="button" class="p9-dest-btn ' + (it.dest === 'guide' ? 'active' : '') + '" data-p9-dest="guide" data-p9-i="' + idx + '">🛍️ 購物攻略</button>' +
+            '<button type="button" class="p9-dest-btn ' + (it.dest === 'wish' ? 'active' : '') + '" data-p9-dest="wish" data-p9-i="' + idx + '">💝 購物願望</button>' +
+            '<button type="button" class="p9-dest-btn ' + (it.dest === 'itin' ? 'active' : '') + '" data-p9-dest="itin" data-p9-i="' + idx + '">📅 每日行程</button>' +
+          '</div>' +
+        '</div>' +
+        subHtml +
+        '<button type="button" class="btn ' + (it.saved ? 'btn-soft' : 'btn-primary') + ' btn-full btn-sm" data-p9-commit="' + idx + '" ' + (it.saved ? 'disabled' : '') + '>' +
+          (it.saved ? '✅ 已填入 App' : '✅ 確認填入所選位置') +
+        '</button>' +
+      '</div>';
+    }).join('');
+
+    const unsavedCnt = items.filter(x => !x.saved).length;
+
+    box.innerHTML =
+      '<div class="modal-head">' +
+        '<div><h3 class="modal-title">📸 截圖 AI 自動識店填入</h3>' +
+        '<div class="card-sub">上載 IG / YouTube / 地圖截圖，自動抽出店名再由你揀擺去邊</div></div>' +
+        '<button type="button" class="modal-close" id="p9-close">✕</button>' +
+      '</div>' +
+      keyBarHtml +
+      '<label class="p9-upload-zone" for="p9-file-input">' +
+        '<span style="font-size:24px;">📷</span>' +
+        '<span style="font-size:13px;font-weight:900;">' + (scanning ? '⏳ AI 正在讀取截圖文字...' : '選擇截圖 / 相片自動識店') + '</span>' +
+        '<span style="font-size:10px;opacity:0.8;">支援中／日／英文截圖・一張圖有多間店都會自動拆開</span>' +
+      '</label>' +
+      '<input id="p9-file-input" type="file" accept="image/*" class="hidden" ' + (scanning ? 'disabled' : '') + '>' +
+      (previewDataUrl ? '<div class="p9-preview-wrap"><img class="p9-preview-img" src="' + previewDataUrl + '" alt="截圖預覽"></div>' : '') +
+      (statusMsg ? '<div class="p9-status ' + (statusErr ? 'err' : '') + '">' + esc9(statusMsg) + '</div>' : '') +
+      (unsavedCnt > 1 ? '<button type="button" class="btn btn-navy btn-full btn-sm" id="p9-commit-all">🚀 一鍵全部填入 (' + unsavedCnt + ' 項)</button>' : '') +
+      '<div style="display:flex;flex-direction:column;gap:9px;">' + itemsHtml + '</div>';
+  }
+
+  function injectUI() {
+    const fab = document.querySelector('.fab-stack');
+    if (fab && !document.getElementById('p9-fab-scan')) {
+      const btn = document.createElement('button');
+      btn.id = 'p9-fab-scan';
+      btn.type = 'button';
+      btn.className = 'fab-btn fab-scan';
+      btn.textContent = '📸 截圖識店';
+      fab.insertBefore(btn, fab.firstChild);
+    }
+
+    const host = document.querySelector('.app-shell') || document.body;
+    if (!document.getElementById('p9-modal')) {
+      const m = document.createElement('div');
+      m.id = 'p9-modal';
+      m.className = 'modal-backdrop hidden';
+      m.style.zIndex = '119';
+      m.innerHTML = '<div id="p9-modal-box" class="modal-box no-scrollbar"></div>';
+      host.appendChild(m);
+    }
+  }
+
+  function bindEvents() {
+    document.addEventListener('click', (e) => {
+      const t = e.target;
+
+      if (t.closest('#p9-fab-scan')) {
+        editKeyOpen = !getApiKey();
+        renderModal();
+        document.getElementById('p9-modal')?.classList.remove('hidden');
+        return;
+      }
+
+      if (t.closest('#p9-close') || t.id === 'p9-modal') {
+        document.getElementById('p9-modal')?.classList.add('hidden');
+        return;
+      }
+
+      if (t.closest('#p9-btn-edit-key')) {
+        editKeyOpen = true;
+        renderModal();
+        return;
+      }
+
+      if (t.closest('#p9-btn-save-key')) {
+        const val = (document.getElementById('p9-key-input')?.value || '').trim();
+        if (!val) { toast9('請貼上 Gemini API Key', true); return; }
+        saveApiKey(val);
+        editKeyOpen = false;
+        statusMsg = ''; statusErr = false;
+        renderModal();
+        toast9('✅ 已於本機儲存 API Key！而家可以揀截圖啦');
+        return;
+      }
+
+      const destBtn = t.closest('[data-p9-dest]');
+      if (destBtn) {
+        const idx = Number(destBtn.getAttribute('data-p9-i'));
+        if (items[idx]) {
+          items[idx].dest = destBtn.getAttribute('data-p9-dest');
+          renderModal();
+        }
+        return;
+      }
+
+      const delBtn = t.closest('[data-p9-del]');
+      if (delBtn) {
+        const idx = Number(delBtn.getAttribute('data-p9-del'));
+        items.splice(idx, 1);
+        renderModal();
+        return;
+      }
+
+      const commitBtn = t.closest('[data-p9-commit]');
+      if (commitBtn) {
+        const idx = Number(commitBtn.getAttribute('data-p9-commit'));
+        const it = items[idx];
+        if (it && !it.saved && dispatchItem(it)) {
+          it.saved = true;
+          renderModal();
+          toast9('✅ 已將「' + it.name + '」填入所選位置！');
+        }
+        return;
+      }
+
+      if (t.closest('#p9-commit-all')) {
+        let okCnt = 0;
+        items.forEach(it => {
+          if (!it.saved && dispatchItem(it)) {
+            it.saved = true;
+            okCnt++;
+          }
+        });
+        renderModal();
+        if (okCnt > 0) toast9('🚀 已一次過填入 ' + okCnt + ' 個項目並同步！');
+        return;
+      }
+    });
+
+    document.addEventListener('input', (e) => {
+      const f = e.target.getAttribute && e.target.getAttribute('data-p9-f');
+      if (!f) return;
+      const idx = Number(e.target.getAttribute('data-p9-i'));
+      if (items[idx]) items[idx][f] = e.target.value;
+    });
+
+    document.addEventListener('change', async (e) => {
+      const t = e.target;
+      const f = t.getAttribute && t.getAttribute('data-p9-f');
+      if (f) {
+        const idx = Number(t.getAttribute('data-p9-i'));
+        if (items[idx]) items[idx][f] = t.value;
+        return;
+      }
+
+      if (t.id === 'p9-file-input') {
+        const file = t.files && t.files[0];
+        t.value = '';
+        if (!file) return;
+
+        const apiKey = getApiKey();
+        if (!apiKey) {
+          editKeyOpen = true;
+          statusMsg = '請先喺上面貼上免費嘅 Gemini API Key 再選擇截圖！';
+          statusErr = true;
+          renderModal();
+          return;
+        }
+
+        try {
+          scanning = true;
+          statusMsg = '⏳ 正在壓縮並用 AI 讀取截圖入面嘅店舖與資料...';
+          statusErr = false;
+          items = [];
+          renderModal();
+
+          const imgObj = await compressForVision(file);
+          previewDataUrl = imgObj.dataUrl;
+          renderModal();
+
+          const resArr = await callGeminiVision(apiKey, imgObj.base64, imgObj.mimeType);
+          const defCat = getFoodCategories()[0]?.id || 'video';
+          const mems = getMembers();
+          const defWho = mems[1]?.id || mems[0]?.id || 'BOTH';
+          const curDay = getCurrentDayIdx();
+
+          items = resArr.filter(x => x && x.name).map((x, idx) => ({
+            uid: 'p9_' + Date.now() + '_' + idx,
+            name: String(x.name || '').trim(),
+            addr: String(x.addr || '').trim(),
+            pay: String(x.pay || '').trim(),
+            note: String(x.note || '').trim(),
+            res: ['must', 'rec', 'none'].includes(x.res) ? x.res : 'none',
+            dest: ['food', 'guide', 'wish', 'itin'].includes(x.dest) ? x.dest : 'food',
+            foodCatId: defCat,
+            guideTag: '🛍️ 必逛掃貨',
+            wishWho: defWho,
+            itinDayIdx: curDay,
+            itinTime: '15:00',
+            saved: false
+          }));
+
+          scanning = false;
+          if (items.length) {
+            statusMsg = '✨ 搵到 ' + items.length + ' 個地點／項目！請核對內容，揀好要填入邊度再按「確認填入」：';
+            statusErr = false;
+          } else {
+            statusMsg = '⚠️ 張圖入面暫時讀唔到明確店名，請換一張清晰啲嘅截圖再試。';
+            statusErr = true;
+          }
+          renderModal();
+        } catch (err) {
+          scanning = false;
+          statusMsg = '❌ 識圖失敗：' + (err?.message || '網絡錯誤');
+          statusErr = true;
+          renderModal();
+        }
+      }
+    });
+  }
+
+  function bootPack9() {
+    injectUI();
+    bindEvents();
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(bootPack9, 360));
+  else setTimeout(bootPack9, 360);
+})();
+</script>
+<!-- ===== END UPGRADE PACK v9 ===== -->
+  <!-- ===== UPGRADE PACK v10: 全站萬用編輯按鈕 (美食 / 購物攻略 / 購物願望 / 執喼 / 每日行程，自動同步 Firebase) ===== -->
+<style>
+  .p10-edit-btn {
+    display: inline-flex; align-items: center; gap: 3px;
+    padding: 4px 8px; border-radius: 9px; font-size: 11px; font-weight: 800;
+    background: #eef2ff; color: #4338ca; border: 1px solid #c7d2fe;
+    cursor: pointer; flex-shrink: 0; transition: transform 0.12s ease;
+  }
+  .p10-edit-btn:active { transform: scale(0.95); }
+  .p10-edit-btn.compact { padding: 3px 6px; font-size: 10px; border-radius: 8px; }
+  .p10-guide-addr {
+    font-size: 11px; font-weight: 700; color: #475569; margin-top: 2px;
+  }
+</style>
+
+<script>
+(function () {
+  'use strict';
+
+  const P10_KEY = 'jttd_pack10_edits_v1';
+  const LIVE_CFG_KEY = 'jttd_live_sync_cfg_v1';
+  const CLIENT_ID_KEY = 'jttd_live_client_id_v1';
+  const BASE_STATE_KEY = 'japan_trip_trip_day_v1';
+  const V6_KEY = 'jttd_pack6_unified_v1';
+
+  function defaultP10() {
+    return {
+      updatedAt: 0,
+      foodEdits: {},   // { fid: { name, addr, sig, queue } }
+      guideEdits: {},  // { gKey: { name, tag, addr, desc } }
+      stopEdits: {},   // { stopKey: { time, title, addr, note } }
+      wishEdits: {},   // { wid: { name, who, place, note } }
+      packEdits: {}    // { pid: { name } }
+    };
+  }
+
+  let p10 = defaultP10();
+  let editCtx = null; // { kind, id, vals, hasSaved }
+  let obsFood = null, obsGuide = null, obsTimeline = null, obsWish = null, obsPack = null;
+  let syncClientId = '', syncLastRoom = '', syncPushT = null, syncPushing = false, syncPulling = false;
+
+  function esc10(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&').replace(/</g, '<')
+      .replace(/>/g, '>').replace(/"/g, '"');
+  }
+
+  let t10 = null;
+  function toast10(msg, warn) {
+    const el = document.getElementById('toast');
+    if (!el) return;
+    const ico = document.getElementById('toast-ico');
+    const txt = document.getElementById('toast-msg') || document.getElementById('toast-message');
+    if (ico) ico.textContent = warn ? '⚠️' : '✅';
+    if (txt) txt.textContent = msg;
+    el.classList.add('show');
+    el.classList.remove('opacity-0');
+    clearTimeout(t10);
+    t10 = setTimeout(() => el.classList.remove('show'), 2500);
+  }
+
+  function getClientId() {
+    if (syncClientId) return syncClientId;
+    try { syncClientId = localStorage.getItem(CLIENT_ID_KEY) || ('p10_' + Date.now().toString(36)); }
+    catch (e) { syncClientId = 'p10_' + Math.random().toString(36).slice(2, 8); }
+    return syncClientId;
+  }
+
+  function getCityKey() {
+    return (document.getElementById('hdr-title')?.textContent || 'default').trim();
+  }
+
+  function getCityHint() {
+    try {
+      const b = JSON.parse(localStorage.getItem(BASE_STATE_KEY) || '{}');
+      if (b.cityId === 'tokyo') return '東京';
+      if (b.cityId === 'kansai') return '大阪';
+      if (b.cityId === 'hokkaido') return '札幌';
+      if (b.cityId === 'custom' && b.customCity?.title) return b.customCity.title.split(' ')[0];
+    } catch (e) {}
+    return '福岡';
+  }
+
+  function getMembers() {
+    try {
+      const v6 = JSON.parse(localStorage.getItem(V6_KEY) || 'null');
+      if (v6 && Array.isArray(v6.members) && v6.members.length) return v6.members;
+    } catch (e) {}
+    return [{ id: 'm1', name: '我' }, { id: 'm2', name: '旅伴' }];
+  }
+
+  function memberNameById(id) {
+    if (id === 'BOTH') return '一齊買';
+    const m = getMembers().find(x => x.id === id);
+    return m ? m.name : '';
+  }
+
+  function setTextIfDiff(el, val) {
+    if (el && el.textContent !== val) el.textContent = val;
+  }
+
+  function setHrefIfDiff(el, url) {
+    if (el && el.getAttribute('href') !== url) el.setAttribute('href', url);
+  }
+
+  function loadP10() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(P10_KEY) || 'null');
+      if (raw && typeof raw === 'object') {
+        p10.updatedAt = Number(raw.updatedAt) || 0;
+        p10.foodEdits = (raw.foodEdits && typeof raw.foodEdits === 'object') ? raw.foodEdits : {};
+        p10.guideEdits = (raw.guideEdits && typeof raw.guideEdits === 'object') ? raw.guideEdits : {};
+        p10.stopEdits = (raw.stopEdits && typeof raw.stopEdits === 'object') ? raw.stopEdits : {};
+        p10.wishEdits = (raw.wishEdits && typeof raw.wishEdits === 'object') ? raw.wishEdits : {};
+        p10.packEdits = (raw.packEdits && typeof raw.packEdits === 'object') ? raw.packEdits : {};
+      }
+    } catch (e) { p10 = defaultP10(); }
+  }
+
+  function saveP10(fromRemote) {
+    if (!fromRemote) p10.updatedAt = Date.now();
+    try { localStorage.setItem(P10_KEY, JSON.stringify(p10)); } catch (e) {}
+    applyAllEdits();
+    if (!fromRemote) schedulePush10();
+  }
+
+  // ==================== Firebase 自動同步 (/rooms/<room>__pack10.json) ====================
+  function readLiveCfg() {
+    try {
+      const c = JSON.parse(localStorage.getItem(LIVE_CFG_KEY) || '{}');
+      if (c && c.enabled && c.url && c.room) return c;
+    } catch (e) {}
+    return null;
+  }
+
+  function getPack10Endpoint(cfg, sub) {
+    const base = cfg.url.replace(/\/+$/, '') + '/rooms/' + encodeURIComponent(cfg.room + '__pack10');
+    return sub ? (base + '/' + sub + '.json') : (base + '.json');
+  }
+
+  async function pushPack10() {
+    const cfg = readLiveCfg();
+    if (!cfg || syncPushing) return;
+    syncPushing = true;
+    try {
+      const bodyStr = JSON.stringify({
+        updatedAt: p10.updatedAt || Date.now(),
+        clientId: getClientId(),
+        foodEdits: p10.foodEdits,
+        guideEdits: p10.guideEdits,
+        stopEdits: p10.stopEdits,
+        wishEdits: p10.wishEdits,
+        packEdits: p10.packEdits
+      });
+      const opts = { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: bodyStr, cache: 'no-store' };
+      if (new Blob([bodyStr]).size < 55000) opts.keepalive = true;
+      await fetch(getPack10Endpoint(cfg) + '?_t=' + Date.now(), opts);
+    } catch (e) {
+    } finally { syncPushing = false; }
+  }
+
+  function schedulePush10() {
+    if (!readLiveCfg()) return;
+    clearTimeout(syncPushT);
+    syncPushT = setTimeout(pushPack10, 160);
+  }
+
+  async function pullPack10(forceFull) {
+    const cfg = readLiveCfg();
+    if (!cfg || syncPulling || syncPushing) return;
+    const rk = cfg.url + '|' + cfg.room;
+    const changed = rk !== syncLastRoom;
+    syncLastRoom = rk;
+
+    syncPulling = true;
+    try {
+      if (!forceFull && !changed) {
+        const tr = await fetch(getPack10Endpoint(cfg, 'updatedAt') + '?_t=' + Date.now(), { cache: 'no-store' });
+        if (!tr.ok) return;
+        const rts = await tr.json();
+        if (typeof rts !== 'number' || rts <= p10.updatedAt) return;
+      }
+      const res = await fetch(getPack10Endpoint(cfg) + '?_t=' + Date.now(), { cache: 'no-store' });
+      if (!res.ok) return;
+      const remote = await res.json();
+      if (remote && remote.updatedAt) {
+        if (remote.clientId === getClientId() && !changed) return;
+        if (remote.updatedAt > p10.updatedAt || changed) {
+          p10.foodEdits = (remote.foodEdits && typeof remote.foodEdits === 'object') ? remote.foodEdits : {};
+          p10.guideEdits = (remote.guideEdits && typeof remote.guideEdits === 'object') ? remote.guideEdits : {};
+          p10.stopEdits = (remote.stopEdits && typeof remote.stopEdits === 'object') ? remote.stopEdits : {};
+          p10.wishEdits = (remote.wishEdits && typeof remote.wishEdits === 'object') ? remote.wishEdits : {};
+          p10.packEdits = (remote.packEdits && typeof remote.packEdits === 'object') ? remote.packEdits : {};
+          p10.updatedAt = Number(remote.updatedAt) || Date.now();
+          saveP10(true);
+        }
+      } else if (p10.updatedAt > 0) {
+        pushPack10();
+      }
+    } catch (e) {
+    } finally { syncPulling = false; }
+  }
+
+  // ==================== 1. 美食雷達地圖：編輯按鈕＋即時覆寫 ====================
+  function enhanceFoods() {
+    const listEl = document.getElementById('food-list') || document.getElementById('food-list-container');
+    if (!listEl) return;
+    if (obsFood) obsFood.disconnect();
+    try {
+      const cityHint = getCityHint();
+      listEl.querySelectorAll('.food-card').forEach(card => {
+        const fid = card.getAttribute('data-fly-food');
+        if (!fid) return;
+
+        const ed = p10.foodEdits[fid];
+        const nameEl = card.querySelector('.food-name');
+        let addrEl = card.querySelector('.food-addr');
+        let sigEl = card.querySelector('.food-sig');
+        let qEl = card.querySelector('.food-queue-box');
+
+        if (ed) {
+          if (ed.name && nameEl) setTextIfDiff(nameEl, ed.name);
+          if (ed.addr !== undefined) {
+            const addrTxt = ed.addr ? ('📍 ' + ed.addr) : '';
+            if (!addrEl && addrTxt && nameEl) {
+              addrEl = document.createElement('div');
+              addrEl.className = 'food-addr';
+              nameEl.insertAdjacentElement('afterend', addrEl);
+            }
+            if (addrEl) setTextIfDiff(addrEl, addrTxt);
+          }
+          if (ed.sig !== undefined && sigEl) {
+            setTextIfDiff(sigEl, '🍽️ 招牌必點：' + ed.sig);
+          }
+          if (ed.queue !== undefined) {
+            const qTxt = ed.queue ? ('💡 ' + ed.queue) : '';
+            if (!qEl && qTxt) {
+              qEl = document.createElement('div');
+              qEl.className = 'food-queue-box';
+              const barRef = card.querySelector('.sp3-card-bar');
+              if (barRef) barRef.insertAdjacentElement('beforebegin', qEl);
+              else card.appendChild(qEl);
+            }
+            if (qEl) setTextIfDiff(qEl, qTxt);
+          }
+          const newMapUrl = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent((ed.name || nameEl?.textContent || '') + ' ' + (ed.addr || cityHint));
+          card.querySelectorAll('a.gmap, a.sp3-mini-btn.nav').forEach(a => setHrefIfDiff(a, newMapUrl));
+        }
+
+        let bar = card.querySelector('.sp3-card-bar');
+        if (!bar) {
+          bar = document.createElement('div');
+          bar.className = 'sp3-card-bar';
+          bar.setAttribute('data-stop-prop', '1');
+          card.appendChild(bar);
+        }
+        if (!bar.querySelector('.p10-edit-btn')) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'p10-edit-btn';
+          btn.setAttribute('data-stop-prop', '1');
+          btn.setAttribute('data-p10-edit-food', fid);
+          btn.textContent = '✏️ 編輯';
+          bar.appendChild(btn);
+        }
+      });
+    } finally {
+      if (obsFood) obsFood.observe(listEl, { childList: true, subtree: true });
+    }
+  }
+
+  // ==================== 2. 購物與動漫聖地攻略：編輯按鈕＋即時覆寫 ====================
+  function enhanceGuides() {
+    const listEl = document.getElementById('shopping-guide-list');
+    if (!listEl) return;
+    if (obsGuide) obsGuide.disconnect();
+    try {
+      const cityKey = getCityKey();
+      const cityHint = getCityHint();
+
+      Array.from(listEl.querySelectorAll(':scope > .info-box')).forEach(box => {
+        const titleEl = box.querySelector('.info-box-title');
+        if (!titleEl) return;
+
+        let gKey = box.getAttribute('data-p10-gkey');
+        if (!gKey) {
+          const customDel = box.querySelector('[data-p8-del-custom-guide]');
+          const builtinDel = box.querySelector('[data-p8-del-builtin-guide]');
+          if (customDel) gKey = 'cg:' + customDel.getAttribute('data-p8-del-custom-guide');
+          else if (builtinDel) gKey = builtinDel.getAttribute('data-p8-del-builtin-guide');
+          else gKey = cityKey + '::' + (titleEl.textContent || '').trim();
+          box.setAttribute('data-p10-gkey', gKey);
+        }
+
+        const ed = p10.guideEdits[gKey];
+        if (ed) {
+          if (ed.name) setTextIfDiff(titleEl, ed.name);
+          const badgeEl = box.querySelector('.badge');
+          if (ed.tag !== undefined && badgeEl) setTextIfDiff(badgeEl, ed.tag);
+          if (ed.addr !== undefined) {
+            let aDiv = box.querySelector('.p10-guide-addr');
+            if (!aDiv && ed.addr) {
+              aDiv = document.createElement('div');
+              aDiv.className = 'p10-guide-addr';
+              const topRow = titleEl.parentElement;
+              if (topRow) topRow.insertAdjacentElement('afterend', aDiv);
+            }
+            if (aDiv) {
+              setTextIfDiff(aDiv, ed.addr ? ('📍 ' + ed.addr) : '');
+              aDiv.classList.toggle('hidden', !ed.addr);
+            }
+          }
+          const descEl = box.querySelector('.info-box-text');
+          if (ed.desc !== undefined && descEl) setTextIfDiff(descEl, ed.desc);
+
+          const navEl = box.querySelector('a.p8-mini-btn.nav');
+          if (navEl) {
+            const q = (ed.name || titleEl.textContent || '').replace(/^[\u{1F300}-\u{1FAFF}\u2600-\u27BF\s]+/gu, '').trim();
+            setHrefIfDiff(navEl, 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q + ' ' + (ed.addr || cityHint)));
+          }
+        }
+
+        let bar = box.querySelector('.p8-guide-bar');
+        if (!bar) {
+          bar = document.createElement('div');
+          bar.className = 'p8-guide-bar';
+          bar.setAttribute('data-stop-prop', '1');
+          const cleanQ = (titleEl.textContent || '').replace(/^[\u{1F300}-\u{1FAFF}\u2600-\u27BF\s]+/gu, '').trim();
+          const mapUrl = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(cleanQ + ' ' + cityHint);
+          bar.innerHTML = '<a class="p8-mini-btn nav" href="' + mapUrl + '" target="_blank" rel="noopener">📍 Google 地圖</a>';
+          box.appendChild(bar);
+        }
+        if (!bar.querySelector('.p10-edit-btn')) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'p10-edit-btn';
+          btn.setAttribute('data-stop-prop', '1');
+          btn.setAttribute('data-p10-edit-guide', gKey);
+          btn.textContent = '✏️ 編輯';
+          bar.insertBefore(btn, bar.lastElementChild && bar.lastElementChild.classList.contains('del') ? bar.lastElementChild : null);
+        }
+      });
+    } finally {
+      if (obsGuide) obsGuide.observe(listEl, { childList: true, subtree: true });
+    }
+  }
+
+  // ==================== 3. 每日行程卡片：編輯時間、標題、地址與說明 ====================
+  function getStopKey(item) {
+    const p4Id = item.getAttribute('data-p4-stop');
+    if (p4Id) return p4Id;
+    const tog = item.querySelector('[data-toggle-stop]');
+    if (tog) return tog.getAttribute('data-toggle-stop');
+    const up = item.dataset && item.dataset.upStopId;
+    if (up) return up;
+    const t = (item.querySelector('.stop-title')?.textContent || '').trim();
+    return t ? ('st_' + t.slice(0, 40)) : '';
+  }
+
+  function enhanceTimeline() {
+    const listEl = document.getElementById('timeline-list');
+    if (!listEl) return;
+    if (obsTimeline) obsTimeline.disconnect();
+    try {
+      const cityHint = getCityHint();
+      listEl.querySelectorAll(':scope > .stop-item').forEach(item => {
+        const sKey = item.getAttribute('data-p10-skey') || getStopKey(item);
+        if (!sKey) return;
+        if (!item.getAttribute('data-p10-skey')) item.setAttribute('data-p10-skey', sKey);
+
+        const card = item.querySelector('.stop-card');
+        if (!card) return;
+        const ed = p10.stopEdits[sKey];
+        const timeEl = card.querySelector('.stop-time');
+        const titleEl = card.querySelector('.stop-title');
+        const noteEl = card.querySelector('.stop-note, .p4-stop-note');
+
+        if (ed) {
+          if (ed.time && timeEl) setTextIfDiff(timeEl, ed.time);
+          if (ed.title && titleEl) setTextIfDiff(titleEl, ed.title);
+          if (ed.note !== undefined && noteEl) setTextIfDiff(noteEl, ed.note);
+          const navBtn = card.querySelector('a.up-nav-btn, a.sp3-mini-btn.nav');
+          if (navBtn && (ed.addr || ed.title)) {
+            const dest = (ed.addr || ed.title || '').trim();
+            const q = /(福岡|博多|天神|由布|日田|東京|大阪|京都|札幌)/.test(dest) ? dest : (dest + ' ' + cityHint);
+            setHrefIfDiff(navBtn, 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(q));
+          }
+        }
+
+        let actBox = card.querySelector('.stop-actions') || card.querySelector('.up-action-group') || card.querySelector('.p4-stop-head');
+        if (actBox && !card.querySelector('.p10-edit-btn')) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'p10-edit-btn compact';
+          btn.setAttribute('data-stop-prop', '1');
+          btn.setAttribute('data-p10-edit-stop', sKey);
+          btn.textContent = '✏️ 編輯';
+          actBox.insertBefore(btn, actBox.firstChild);
+        }
+      });
+    } finally {
+      if (obsTimeline) obsTimeline.observe(listEl, { childList: true, subtree: true });
+    }
+  }
+
+  // ==================== 4. 購物願望清單 & 分類執喼清單 (v6 彈窗) ====================
+  function enhanceWishModal() {
+    const box = document.getElementById('p6-wish-box');
+    if (!box) return;
+    if (obsWish) obsWish.disconnect();
+    try {
+      const cityHint = getCityHint();
+      box.querySelectorAll('.p5-item-card').forEach(card => {
+        const delBtn = card.querySelector('[data-p6-w-del]');
+        if (!delBtn) return;
+        const wid = delBtn.getAttribute('data-p6-w-del');
+        const ed = p10.wishEdits[wid];
+
+        if (ed) {
+          const titleEl = card.querySelector('.p5-item-title');
+          if (ed.name && titleEl) setTextIfDiff(titleEl, ed.name);
+
+          const badgesWrap = titleEl?.previousElementSibling;
+          if (badgesWrap) {
+            const whoBadge = badgesWrap.querySelector('.badge:first-child');
+            if (ed.who && whoBadge) {
+              const nm = memberNameById(ed.who);
+              if (nm) setTextIfDiff(whoBadge, '💝 ' + nm);
+            }
+            let placeBadge = badgesWrap.querySelector('.badge-amber');
+            if (ed.place !== undefined) {
+              if (ed.place && !placeBadge) {
+                placeBadge = document.createElement('span');
+                placeBadge.className = 'badge badge-amber';
+                badgesWrap.appendChild(placeBadge);
+              }
+              if (placeBadge) {
+                setTextIfDiff(placeBadge, '📍 ' + ed.place);
+                placeBadge.classList.toggle('hidden', !ed.place);
+              }
+            }
+          }
+
+          let noteEl = titleEl?.nextElementSibling;
+          if (ed.note !== undefined) {
+            if (!noteEl && ed.note && titleEl) {
+              noteEl = document.createElement('div');
+              noteEl.style.cssText = 'font-size:11px;color:#64748b;margin-top:2px;';
+              titleEl.insertAdjacentElement('afterend', noteEl);
+            }
+            if (noteEl) {
+              setTextIfDiff(noteEl, ed.note ? ('📝 ' + ed.note) : '');
+              noteEl.classList.toggle('hidden', !ed.note);
+            }
+          }
+
+          const navLink = card.querySelector('a.sp3-mini-btn.nav');
+          if (ed.place && navLink) {
+            setHrefIfDiff(navLink, 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(ed.place + ' ' + cityHint));
+          }
+        }
+
+        const foot = delBtn.parentElement;
+        if (foot && !foot.querySelector('.p10-edit-btn')) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'p10-edit-btn compact';
+          btn.setAttribute('data-p10-edit-wish', wid);
+          btn.textContent = '✏️ 編輯';
+          foot.insertBefore(btn, delBtn);
+        }
+      });
+    } finally {
+      if (obsWish) obsWish.observe(box, { childList: true, subtree: true });
+    }
+  }
+
+  function enhancePackModal() {
+    const box = document.getElementById('p6-pack-box');
+    if (!box) return;
+    if (obsPack) obsPack.disconnect();
+    try {
+      box.querySelectorAll('.p5-pack-row').forEach(row => {
+        const delBtn = row.querySelector('[data-p6-pk-del]');
+        if (!delBtn) return;
+        const pid = delBtn.getAttribute('data-p6-pk-del');
+        const ed = p10.packEdits[pid];
+        const nameEl = row.querySelector('.p5-pack-name');
+        if (ed && ed.name && nameEl) setTextIfDiff(nameEl, ed.name);
+
+        if (!row.querySelector('.p10-edit-btn')) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'p10-edit-btn compact';
+          btn.setAttribute('data-p10-edit-pack', pid);
+          btn.textContent = '✏️';
+          row.insertBefore(btn, delBtn);
+        }
+      });
+    } finally {
+      if (obsPack) obsPack.observe(box, { childList: true, subtree: true });
+    }
+  }
+
+  function applyAllEdits() {
+    enhanceFoods();
+    enhanceGuides();
+    enhanceTimeline();
+    enhanceWishModal();
+    enhancePackModal();
+  }
+
+  // ==================== 5. 統一編輯彈窗 ====================
+  function openEditModal(ctx) {
+    editCtx = ctx;
+    renderEditModal();
+    document.getElementById('p10-edit-modal')?.classList.remove('hidden');
+  }
+
+  function renderEditModal() {
+    const box = document.getElementById('p10-edit-box');
+    if (!box || !editCtx) return;
+    const { kind, vals, hasSaved } = editCtx;
+    let title = '✏️ 編輯資料';
+    let fieldsHtml = '';
+
+    if (kind === 'food') {
+      title = '✏️ 編輯餐廳資料';
+      fieldsHtml =
+        '<div><label class="memo-label">餐廳名稱 *</label><input id="p10-f-name" class="field-input" type="text" value="' + esc10(vals.name) + '"></div>' +
+        '<div><label class="memo-label">地址／地區（修改後 Google 地圖導航會自動跟住改）</label><input id="p10-f-addr" class="field-input" type="text" value="' + esc10(vals.addr) + '" placeholder="輸入正確日文或中文地址"></div>' +
+        (vals.hasSig ? '<div><label class="memo-label">招牌必點</label><input id="p10-f-sig" class="field-input" type="text" value="' + esc10(vals.sig) + '"></div>' : '') +
+        '<div><label class="memo-label">排隊貼士／備註</label><textarea id="p10-f-queue" class="field-textarea" rows="3">' + esc10(vals.queue) + '</textarea></div>';
+    } else if (kind === 'guide') {
+      title = '✏️ 編輯購物／動漫攻略';
+      fieldsHtml =
+        '<div><label class="memo-label">店舖／商場名稱 *</label><input id="p10-g-name" class="field-input" type="text" value="' + esc10(vals.name) + '"></div>' +
+        '<div class="opt-grid-2">' +
+          '<div><label class="memo-label">標籤</label><input id="p10-g-tag" class="field-input" type="text" value="' + esc10(vals.tag) + '"></div>' +
+          '<div><label class="memo-label">地址／樓層（導航用）</label><input id="p10-g-addr" class="field-input" type="text" value="' + esc10(vals.addr) + '" placeholder="例：天神 PARCO 8F"></div>' +
+        '</div>' +
+        '<div><label class="memo-label">詳細攻略／必買備註</label><textarea id="p10-g-desc" class="field-textarea" rows="3">' + esc10(vals.desc) + '</textarea></div>';
+    } else if (kind === 'stop') {
+      title = '✏️ 編輯行程項目';
+      fieldsHtml =
+        '<div class="opt-grid-2">' +
+          '<div><label class="memo-label">時間</label><input id="p10-s-time" class="field-input" type="text" value="' + esc10(vals.time) + '" placeholder="例：14:30"></div>' +
+          '<div><label class="memo-label">導航精準地址（選填）</label><input id="p10-s-addr" class="field-input" type="text" value="' + esc10(vals.addr) + '" placeholder="留空則用標題導航"></div>' +
+        '</div>' +
+        '<div><label class="memo-label">行程標題 *</label><input id="p10-s-title" class="field-input" type="text" value="' + esc10(vals.title) + '"></div>' +
+        '<div><label class="memo-label">內容說明</label><textarea id="p10-s-note" class="field-textarea" rows="3">' + esc10(vals.note) + '</textarea></div>';
+    } else if (kind === 'wish') {
+      title = '✏️ 編輯購物願望項目';
+      const mems = getMembers();
+      fieldsHtml =
+        '<div><label class="memo-label">想買物品名稱 *</label><input id="p10-w-name" class="field-input" type="text" value="' + esc10(vals.name) + '"></div>' +
+        '<div class="opt-grid-2">' +
+          '<div><label class="memo-label">邊個想買？</label><select id="p10-w-who" class="field-select">' +
+            mems.map(m => '<option value="' + esc10(m.id) + '" ' + (vals.who === m.id ? 'selected' : '') + '>' + esc10(m.name) + '</option>').join('') +
+            '<option value="BOTH" ' + (vals.who === 'BOTH' ? 'selected' : '') + '>一齊買</option>' +
+          '</select></div>' +
+          '<div><label class="memo-label">邊度買？（地址／舖頭）</label><input id="p10-w-place" class="field-input" type="text" value="' + esc10(vals.place) + '"></div>' +
+        '</div>' +
+        '<div><label class="memo-label">備註（款式／數量／價錢）</label><input id="p10-w-note" class="field-input" type="text" value="' + esc10(vals.note) + '"></div>';
+    } else if (kind === 'pack') {
+      title = '✏️ 編輯執喼物品名稱';
+      fieldsHtml =
+        '<div><label class="memo-label">物品名稱 *</label><input id="p10-p-name" class="field-input" type="text" value="' + esc10(vals.name) + '"></div>';
+    }
+
+    box.innerHTML =
+      '<div class="modal-head">' +
+        '<div><h3 class="modal-title">' + title + '</h3><div class="card-sub">儲存後即時更新畫面、導航連結並同步雲端</div></div>' +
+        '<button type="button" class="modal-close" id="p10-close">✕</button>' +
+      '</div>' +
+      '<div style="display:flex;flex-direction:column;gap:9px;">' +
+        fieldsHtml +
+        '<div style="display:flex;gap:7px;">' +
+          (hasSaved ? '<button type="button" class="btn btn-soft btn-sm" id="p10-btn-revert" style="flex-shrink:0;">↺ 還原原文</button>' : '') +
+          '<button type="button" class="btn btn-primary btn-full" id="p10-btn-save">💾 儲存修改</button>' +
+        '</div>' +
+      '</div>';
+  }
+
+  function injectModal() {
+    const host = document.querySelector('.app-shell') || document.body;
+    if (!document.getElementById('p10-edit-modal')) {
+      const m = document.createElement('div');
+      m.id = 'p10-edit-modal';
+      m.className = 'modal-backdrop hidden';
+      m.style.zIndex = '125';
+      m.innerHTML = '<div id="p10-edit-box" class="modal-box no-scrollbar"></div>';
+      host.appendChild(m);
+    }
+  }
+
+  function bindEvents() {
+    document.addEventListener('click', (e) => {
+      const t = e.target;
+
+      if (t.closest('#p10-close') || t.id === 'p10-edit-modal') {
+        document.getElementById('p10-edit-modal')?.classList.add('hidden');
+        editCtx = null;
+        return;
+      }
+
+      // 1. 編輯餐廳
+      const ef = t.closest('[data-p10-edit-food]');
+      if (ef) {
+        e.stopPropagation();
+        const fid = ef.getAttribute('data-p10-edit-food');
+        const card = ef.closest('.food-card');
+        const saved = p10.foodEdits[fid];
+        const sigEl = card?.querySelector('.food-sig');
+        openEditModal({
+          kind: 'food', id: fid, hasSaved: !!saved,
+          vals: {
+            name: saved?.name ?? (card?.querySelector('.food-name')?.textContent || '').trim(),
+            addr: saved?.addr ?? (card?.querySelector('.food-addr')?.textContent || '').replace(/^📍\s*/, '').trim(),
+            hasSig: !!sigEl,
+            sig: saved?.sig ?? (sigEl?.textContent || '').replace(/^🍽️\s*招牌必點：/, '').trim(),
+            queue: saved?.queue ?? (card?.querySelector('.food-queue-box')?.textContent || '').replace(/^[💡📝]\s*/, '').trim()
+          }
+        });
+        return;
+      }
+
+      // 2. 編輯購物攻略
+      const eg = t.closest('[data-p10-edit-guide]');
+      if (eg) {
+        e.stopPropagation();
+        const gKey = eg.getAttribute('data-p10-edit-guide');
+        const box = eg.closest('.info-box');
+        const saved = p10.guideEdits[gKey];
+        const addrNode = box?.querySelector('.p10-guide-addr') || Array.from(box?.querySelectorAll('div') || []).find(d => (d.textContent || '').trim().startsWith('📍 '));
+        openEditModal({
+          kind: 'guide', id: gKey, hasSaved: !!saved,
+          vals: {
+            name: saved?.name ?? (box?.querySelector('.info-box-title')?.textContent || '').trim(),
+            tag: saved?.tag ?? (box?.querySelector('.badge')?.textContent || '').trim(),
+            addr: saved?.addr ?? (addrNode ? (addrNode.textContent || '').replace(/^📍\s*/, '').trim() : ''),
+            desc: saved?.desc ?? (box?.querySelector('.info-box-text')?.textContent || '').trim()
+          }
+        });
+        return;
+      }
+
+      // 3. 編輯行程
+      const es = t.closest('[data-p10-edit-stop]');
+      if (es) {
+        e.stopPropagation();
+        const sKey = es.getAttribute('data-p10-edit-stop');
+        const item = es.closest('.stop-item');
+        const saved = p10.stopEdits[sKey];
+        openEditModal({
+          kind: 'stop', id: sKey, hasSaved: !!saved,
+          vals: {
+            time: saved?.time ?? (item?.querySelector('.stop-time')?.textContent || '').trim(),
+            title: saved?.title ?? (item?.querySelector('.stop-title')?.textContent || '').trim(),
+            addr: saved?.addr ?? '',
+            note: saved?.note ?? (item?.querySelector('.stop-note, .p4-stop-note')?.textContent || '').trim()
+          }
+        });
+        return;
+      }
+
+      // 4. 編輯購物願望清單
+      const ew = t.closest('[data-p10-edit-wish]');
+      if (ew) {
+        e.stopPropagation();
+        const wid = ew.getAttribute('data-p10-edit-wish');
+        const card = ew.closest('.p5-item-card');
+        const saved = p10.wishEdits[wid];
+        let origWho = 'BOTH';
+        try {
+          const v6 = JSON.parse(localStorage.getItem(V6_KEY) || 'null');
+          const found = v6?.wishlist?.find(x => x.id === wid);
+          if (found && found.who) origWho = found.who;
+        } catch (err) {}
+        const titleEl = card?.querySelector('.p5-item-title');
+        const placeEl = card?.querySelector('.badge-amber');
+        const noteEl = titleEl?.nextElementSibling;
+        openEditModal({
+          kind: 'wish', id: wid, hasSaved: !!saved,
+          vals: {
+            name: saved?.name ?? (titleEl?.textContent || '').trim(),
+            who: saved?.who ?? origWho,
+            place: saved?.place ?? (placeEl ? (placeEl.textContent || '').replace(/^📍\s*/, '').trim() : ''),
+            note: saved?.note ?? (noteEl ? (noteEl.textContent || '').replace(/^📝\s*/, '').trim() : '')
+          }
+        });
+        return;
+      }
+
+      // 5. 編輯執喼清單
+      const ep = t.closest('[data-p10-edit-pack]');
+      if (ep) {
+        e.stopPropagation();
+        const pid = ep.getAttribute('data-p10-edit-pack');
+        const row = ep.closest('.p5-pack-row');
+        const saved = p10.packEdits[pid];
+        openEditModal({
+          kind: 'pack', id: pid, hasSaved: !!saved,
+          vals: { name: saved?.name ?? (row?.querySelector('.p5-pack-name')?.textContent || '').trim() }
+        });
+        return;
+      }
+
+      // 儲存修改
+      if (t.closest('#p10-btn-save') && editCtx) {
+        const { kind, id } = editCtx;
+        if (kind === 'food') {
+          const name = (document.getElementById('p10-f-name')?.value || '').trim();
+          if (!name) { toast10('餐廳名稱不能留空', true); return; }
+          const obj = {
+            name,
+            addr: (document.getElementById('p10-f-addr')?.value || '').trim(),
+            queue: (document.getElementById('p10-f-queue')?.value || '').trim()
+          };
+          const sigInp = document.getElementById('p10-f-sig');
+          if (sigInp) obj.sig = sigInp.value.trim();
+          p10.foodEdits[id] = obj;
+        } else if (kind === 'guide') {
+          const name = (document.getElementById('p10-g-name')?.value || '').trim();
+          if (!name) { toast10('地點名稱不能留空', true); return; }
+          p10.guideEdits[id] = {
+            name,
+            tag: (document.getElementById('p10-g-tag')?.value || '').trim(),
+            addr: (document.getElementById('p10-g-addr')?.value || '').trim(),
+            desc: (document.getElementById('p10-g-desc')?.value || '').trim()
+          };
+        } else if (kind === 'stop') {
+          const title = (document.getElementById('p10-s-title')?.value || '').trim();
+          if (!title) { toast10('行程標題不能留空', true); return; }
+          p10.stopEdits[id] = {
+            time: (document.getElementById('p10-s-time')?.value || '').trim(),
+            title,
+            addr: (document.getElementById('p10-s-addr')?.value || '').trim(),
+            note: (document.getElementById('p10-s-note')?.value || '').trim()
+          };
+        } else if (kind === 'wish') {
+          const name = (document.getElementById('p10-w-name')?.value || '').trim();
+          if (!name) { toast10('物品名稱不能留空', true); return; }
+          p10.wishEdits[id] = {
+            name,
+            who: document.getElementById('p10-w-who')?.value || 'BOTH',
+            place: (document.getElementById('p10-w-place')?.value || '').trim(),
+            note: (document.getElementById('p10-w-note')?.value || '').trim()
+          };
+        } else if (kind === 'pack') {
+          const name = (document.getElementById('p10-p-name')?.value || '').trim();
+          if (!name) { toast10('物品名稱不能留空', true); return; }
+          p10.packEdits[id] = { name };
+        }
+
+        saveP10(false);
+        document.getElementById('p10-edit-modal')?.classList.add('hidden');
+        editCtx = null;
+        toast10('✅ 已儲存修改並同步！');
+        return;
+      }
+
+      // 還原原本文字
+      if (t.closest('#p10-btn-revert') && editCtx) {
+        const { kind, id } = editCtx;
+        if (kind === 'food') delete p10.foodEdits[id];
+        if (kind === 'guide') delete p10.guideEdits[id];
+        if (kind === 'stop') delete p10.stopEdits[id];
+        if (kind === 'wish') delete p10.wishEdits[id];
+        if (kind === 'pack') delete p10.packEdits[id];
+        saveP10(false);
+        document.getElementById('p10-edit-modal')?.classList.add('hidden');
+        editCtx = null;
+        toast10('↺ 已還原原本內容（重新整理或切換頁面即恢復原文）');
+        return;
+      }
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') pullPack10(false);
+    });
+  }
+
+  function bootPack10() {
+    loadP10();
+    injectModal();
+    bindEvents();
+
+    const fList = document.getElementById('food-list') || document.getElementById('food-list-container');
+    if (fList) {
+      obsFood = new MutationObserver(() => enhanceFoods());
+      enhanceFoods();
+    }
+    const gList = document.getElementById('shopping-guide-list');
+    if (gList) {
+      obsGuide = new MutationObserver(() => enhanceGuides());
+      enhanceGuides();
+    }
+    const tList = document.getElementById('timeline-list');
+    if (tList) {
+      obsTimeline = new MutationObserver(() => enhanceTimeline());
+      enhanceTimeline();
+    }
+    const wBox = document.getElementById('p6-wish-box');
+    if (wBox) {
+      obsWish = new MutationObserver(() => enhanceWishModal());
+      enhanceWishModal();
+    }
+    const pBox = document.getElementById('p6-pack-box');
+    if (pBox) {
+      obsPack = new MutationObserver(() => enhancePackModal());
+      enhancePackModal();
+    }
+
+    // 補掛 v6 較慢建立嘅彈窗監聽器
+    setTimeout(() => {
+      const wb = document.getElementById('p6-wish-box');
+      if (wb && !obsWish) { obsWish = new MutationObserver(() => enhanceWishModal()); enhanceWishModal(); }
+      const pb = document.getElementById('p6-pack-box');
+      if (pb && !obsPack) { obsPack = new MutationObserver(() => enhancePackModal()); enhancePackModal(); }
+      applyAllEdits();
+    }, 800);
+
+    pullPack10(true);
+    setInterval(() => {
+      if (document.visibilityState !== 'hidden') pullPack10(false);
+    }, 4500);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(bootPack10, 400));
+  else setTimeout(bootPack10, 400);
+})();
+</script>
+<!-- ===== END UPGRADE PACK v10 ===== -->
 </body>
 </html>
