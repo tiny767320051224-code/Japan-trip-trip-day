@@ -13020,5 +13020,654 @@
 })();
 </script>
 <!-- ===== END UPGRADE PACK v10 ===== -->
+  <!-- ===== UPGRADE PACK v11: 免 API Key / 免 VPN 快速拆店填入 (支援貼 IG/YouTube 文案、Google Maps 分享、iPhone 原況文字) ===== -->
+<style>
+  /* 自動隱藏舊版需要 API Key 嘅 v9 懸浮掣，改由免 Key 版接管 */
+  #p9-fab-scan { display: none !important; }
+
+  .fab-p11 {
+    background: linear-gradient(135deg, #ec4899 0%, #8b5cf6 100%);
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+  }
+  .p11-tip-box {
+    background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 13px;
+    padding: 9px 11px; font-size: 11px; color: #3730a3; line-height: 1.5; font-weight: 700;
+  }
+  .p11-textarea {
+    width: 100%; min-height: 112px; padding: 10px 11px; border-radius: 13px;
+    border: 1.5px solid #cbd5e1; background: #f8fafc; color: #0f172a;
+    font-size: 12px; font-weight: 600; line-height: 1.5; outline: none; resize: vertical;
+  }
+  .p11-textarea:focus { border-color: #4f46e5; background: #ffffff; }
+  .p11-status {
+    font-size: 12px; font-weight: 800; padding: 8px 11px; border-radius: 11px;
+    background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; line-height: 1.45;
+  }
+  .p11-status.warn { background: #fffbeb; color: #b45309; border-color: #fde68a; }
+  .p11-card {
+    background: #ffffff; border: 1.5px solid #cbd5e1; border-radius: 16px;
+    padding: 11px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .p11-card.saved { background: #f0fdf4; border-color: #86efac; opacity: 0.78; }
+  .p11-dest-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; }
+  .p11-dest-btn {
+    padding: 6px 5px; border-radius: 10px; font-size: 11px; font-weight: 800;
+    background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; text-align: center;
+  }
+  .p11-dest-btn.active { background: #4f46e5; color: #ffffff; border-color: #4f46e5; }
+  .p11-sub-box {
+    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 11px;
+    padding: 8px; display: flex; flex-direction: column; gap: 6px;
+  }
+</style>
+
+<script>
+(function () {
+  'use strict';
+
+  const V3_KEY = 'jttd_super_v3_data';
+  const V6_KEY = 'jttd_pack6_unified_v1';
+  const BASE_KEY = 'japan_trip_trip_day_v1';
+
+  let rawText = '';
+  let items = [];
+  let statusMsg = '';
+  let statusWarn = false;
+
+  function esc11(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&').replace(/</g, '<')
+      .replace(/>/g, '>').replace(/"/g, '"');
+  }
+
+  let t11 = null;
+  function toast11(msg, warn) {
+    const el = document.getElementById('toast');
+    if (!el) return;
+    const ico = document.getElementById('toast-ico');
+    const txt = document.getElementById('toast-msg') || document.getElementById('toast-message');
+    if (ico) ico.textContent = warn ? '⚠️' : '✅';
+    if (txt) txt.textContent = msg;
+    el.classList.add('show');
+    el.classList.remove('opacity-0');
+    clearTimeout(t11);
+    t11 = setTimeout(() => el.classList.remove('show'), 2600);
+  }
+
+  function getFoodCategories() {
+    try {
+      const v3 = JSON.parse(localStorage.getItem(V3_KEY) || 'null');
+      if (v3 && v3.food && Array.isArray(v3.food.categories) && v3.food.categories.length) {
+        return v3.food.categories;
+      }
+    } catch (e) {}
+    return [
+      { id: 'video', name: '影片平替' },
+      { id: 'famous', name: '博多熱門名店' },
+      { id: 'yufuin', name: '由布院名物' },
+      { id: 'tabelog', name: 'Tabelog高分' }
+    ];
+  }
+
+  function getMembers() {
+    try {
+      const v6 = JSON.parse(localStorage.getItem(V6_KEY) || 'null');
+      if (v6 && Array.isArray(v6.members) && v6.members.length) return v6.members;
+    } catch (e) {}
+    return [{ id: 'm1', name: '我' }, { id: 'm2', name: '旅伴' }];
+  }
+
+  function getTotalDays() {
+    const pills = document.querySelectorAll('#day-strip .day-pill');
+    if (pills.length >= 2) return pills.length;
+    try {
+      const b = JSON.parse(localStorage.getItem(BASE_KEY) || '{}');
+      if (b.cityId === 'custom' && b.customCity?.days?.length) return b.customCity.days.length;
+      if (b.cityId === 'fukuoka') return 8;
+    } catch (e) {}
+    return 5;
+  }
+
+  function getCurrentDayIdx() {
+    const act = document.querySelector('#day-strip .day-pill.active');
+    if (act) return parseInt(act.getAttribute('data-day-idx'), 10) || 0;
+    return 0;
+  }
+
+  // ==================== 免 Key 本機智能拆店引擎 ====================
+  function guessDest(text) {
+    const t = String(text || '');
+    if (/(拉麵|燒肉|壽司|烏冬|咖啡|cafe|甜品|布丁|麵包|牛腸|餃子|鰻魚|居酒屋|食堂|漢堡|海鮮丼|天婦羅|定食|鍋|屋台|茶屋|鬆餅|雪糕|燒鳥|串燒|抹茶|餐廳|沾麵|明太子|炒麵|可樂餅|ramen|sushi|coffee|donut|bakery)/i.test(t)) return 'food';
+    if (/(公仔|掛飾|盲盒|手信|伴手禮|模型|一番賞|扭蛋|限定款|吊飾|娃娃|買返|代購|miffy|kuromi|sanrio|chiikawa)/i.test(t)) return 'wish';
+    if (/(商場|百貨|超市|地下街|donki|唐吉訶德|parco|amu|animate|駿河屋|mandarake|loft|outlet|藥妝|專門店|商店街|yodobashi|lopia)/i.test(t)) return 'guide';
+    if (/(神社|天滿宮|寺|福岡塔|城|金鱗湖|公園|美術館|博物館|水壩|展望台|海岸|鳥居|溫泉|打卡)/i.test(t)) return 'itin';
+    return 'food';
+  }
+
+  function guessRes(text) {
+    const t = String(text || '');
+    if (/(一定要預約|必須預約|必預約|預約制|強烈建議預約|強烈建議訂位)/.test(t)) return 'must';
+    if (/(建議預約|建議訂位|提前預約|提早預約|整理券|號碼牌)/.test(t)) return 'rec';
+    return 'none';
+  }
+
+  function extractPay(text) {
+    const t = String(text || '');
+    const parts = [];
+    if (/(只收現金|現金限定|現金食券|cash only)/i.test(t)) parts.push('只收現金');
+    const pm = t.match(/(?:約\s*)?(?:¥|￥|HK\$|JPY\s*)\s*\d[\d,]*(?:\s*[–\-~〜]\s*(?:¥|￥|HK\$)?\s*\d[\d,]*)?/i);
+    if (pm) parts.push(pm[0].trim());
+    return parts.join(' / ');
+  }
+
+  function stripLeadMarker(line) {
+    return String(line || '')
+      .replace(/^\s*(?:\d{1,2}\s*[\.、\)）]\s*|[①②③④⑤⑥⑦⑧⑨⑩]\s*|[-•·▪▫►▶★☆✦●○]\s*)/, '')
+      .replace(/^\s*[\u{1F300}-\u{1FAFF}\u2600-\u27BF]+\s*/u, '')
+      .trim();
+  }
+
+  function makeCardObj(raw, defCat, defWho, curDay) {
+    const combined = [raw.name, raw.addr, raw.pay, raw.note].filter(Boolean).join(' ');
+    const dest = ['food', 'guide', 'wish', 'itin'].includes(raw.dest) ? raw.dest : guessDest(combined);
+    const res = ['must', 'rec', 'none', 'booked'].includes(raw.res) ? raw.res : guessRes(combined);
+    return {
+      uid: 'p11_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      name: String(raw.name || '').trim(),
+      addr: String(raw.addr || '').trim(),
+      pay: String(raw.pay || extractPay(combined)).trim(),
+      note: String(raw.note || '').trim(),
+      res,
+      dest,
+      foodCatId: defCat,
+      guideTag: '🛍️ 必逛掃貨',
+      wishWho: defWho,
+      itinDayIdx: curDay,
+      itinTime: '15:00',
+      saved: false
+    };
+  }
+
+  function parseSmartText(input) {
+    const txt = String(input || '').trim();
+    if (!txt) return [];
+    const defCat = getFoodCategories()[0]?.id || 'video';
+    const mems = getMembers();
+    const defWho = mems[1]?.id || mems[0]?.id || 'BOTH';
+    const curDay = getCurrentDayIdx();
+
+    // 1. 支援 JSON 陣列直接匯入
+    if (txt.startsWith('[') || txt.startsWith('{') || txt.includes('"name"')) {
+      try {
+        const cleaned = txt.replace(/```json/gi, '').replace(/```/g, '').trim();
+        const s = cleaned.indexOf('[');
+        const e = cleaned.lastIndexOf(']');
+        const candidate = (s !== -1 && e !== -1) ? cleaned.slice(s, e + 1) : cleaned;
+        const parsed = JSON.parse(candidate);
+        const arr = Array.isArray(parsed) ? parsed : [parsed];
+        const out = arr.filter(x => x && x.name).map(x => makeCardObj(x, defCat, defWho, curDay));
+        if (out.length) return out;
+      } catch (err) {}
+    }
+
+    // 2. 偵測 Google Maps 單筆分享格式（店名 + 地址 + maps URL）
+    const nonEmpty = txt.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    const hasGmapUrl = nonEmpty.some(l => /(maps\.app\.goo\.gl|google\.[^/]+\/maps|goo\.gl\/maps)/i.test(l));
+    if (hasGmapUrl && nonEmpty.length <= 5) {
+      const noUrls = nonEmpty.filter(l => !/^https?:/i.test(l));
+      if (noUrls.length) {
+        return [makeCardObj({
+          name: stripLeadMarker(noUrls[0]),
+          addr: noUrls[1] || '',
+          note: noUrls.slice(2).join(' · ')
+        }, defCat, defWho, curDay)];
+      }
+    }
+
+    // 3. 判斷係「空行分段多行塊」定「逐行清單」
+    const blocks = txt.split(/\n\s*\n+/).map(b => b.trim()).filter(Boolean);
+    const parsedList = [];
+
+    const parseSingleLine = (ln) => {
+      const clean = stripLeadMarker(ln);
+      if (!clean || /^https?:/i.test(clean)) return null;
+
+      // 支援「店名 | 地址 | 備註」或「店名｜地址｜備註」
+      if (/[|｜]/.test(clean)) {
+        const cols = clean.split(/[|｜]/).map(s => s.trim());
+        const name = cols[0] || '';
+        if (!name) return null;
+        return makeCardObj({
+          name,
+          addr: cols[1] || '',
+          pay: cols.length >= 4 ? (cols[2] || '') : '',
+          note: cols.length >= 4 ? cols.slice(3).join(' · ') : (cols[2] || '')
+        }, defCat, defWho, curDay);
+      }
+
+      // 支援「店名 - 地址/備註」或「店名：備註」
+      const mSep = clean.match(/^([^：:\-—–]{2,42})\s*(?:[：:]|\s+[-—–]\s+)\s*(.+)$/);
+      if (mSep) {
+        const name = mSep[1].trim();
+        const rest = mSep[2].trim();
+        const isAddr = /(福岡|博多|天神|大名|中洲|祇園|由布|湯布院|日田|東京|新宿|澀谷|大阪|京都|札幌|區|町|丁目|站|駅|樓|F\b)/i.test(rest) && rest.length <= 45;
+        return makeCardObj({
+          name,
+          addr: isAddr ? rest : '',
+          note: isAddr ? '' : rest
+        }, defCat, defWho, curDay);
+      }
+
+      return makeCardObj({ name: clean, addr: '', note: '' }, defCat, defWho, curDay);
+    };
+
+    if (blocks.length >= 2 && blocks.some(b => b.includes('\n'))) {
+      blocks.forEach(blk => {
+        const lines = blk.split(/\r?\n/).map(s => s.trim()).filter(l => l && !/^https?:/i.test(l));
+        if (!lines.length) return;
+        const first = lines[0];
+        const numberedLines = lines.filter(l => /^\s*(?:\d{1,2}\s*[\.、\)）]|[①②③④⑤⑥⑦⑧⑨⑩]|[-•·])/.test(l));
+        if (numberedLines.length >= 2) {
+          lines.forEach(l => { const obj = parseSingleLine(l); if (obj) parsedList.push(obj); });
+          return;
+        }
+        let name = stripLeadMarker(first);
+        let addr = '';
+        const notes = [];
+        const firstSplit = name.match(/^([^：:]{2,38})[：:]\s*(.+)$/);
+        if (firstSplit) {
+          name = firstSplit[1].trim();
+          notes.push(firstSplit[2].trim());
+        }
+        lines.slice(1).forEach(l => {
+          if (/^(?:📍|地址|位置|地點|Address)[：:\s]*/i.test(l)) {
+            addr = l.replace(/^(?:📍|地址|位置|地點|Address)[：:\s]*/i, '').trim();
+          } else if (!addr && /(〒\d{3}|福岡市|大分縣|大分県|東京都|大阪市|京都市|札幌市|丁目|番地|\d+-\d+-\d+)/.test(l)) {
+            addr = l.replace(/^📍\s*/, '').trim();
+          } else {
+            notes.push(l.replace(/^(?:📝|💡|推薦|必點|必買|備註)[：:\s]*/i, '').trim());
+          }
+        });
+        if (name) parsedList.push(makeCardObj({ name, addr, note: notes.join(' · ') }, defCat, defWho, curDay));
+      });
+    } else {
+      const lines = nonEmpty.filter(l => !/^https?:/i.test(l));
+      const looksLikeSingleShopBlock = lines.length >= 2 && lines.length <= 5 &&
+        lines.slice(1).some(l => /^(?:📍|地址|位置|營業|時間|推薦|必點|必買|價錢|價格|〒)/i.test(l));
+
+      if (looksLikeSingleShopBlock) {
+        const name = stripLeadMarker(lines[0]);
+        let addr = '';
+        const notes = [];
+        lines.slice(1).forEach(l => {
+          if (/^(?:📍|地址|位置|地點)[：:\s]*/i.test(l)) {
+            addr = l.replace(/^(?:📍|地址|位置|地點)[：:\s]*/i, '').trim();
+          } else if (!addr && /(〒\d{3}|福岡市|大分縣|大分県|東京都|大阪市|京都市|札幌市|丁目|\d+-\d+-\d+)/.test(l)) {
+            addr = l.replace(/^📍\s*/, '').trim();
+          } else {
+            notes.push(l);
+          }
+        });
+        if (name) parsedList.push(makeCardObj({ name, addr, note: notes.join(' · ') }, defCat, defWho, curDay));
+      } else {
+        lines.forEach(l => {
+          const obj = parseSingleLine(l);
+          if (obj) parsedList.push(obj);
+        });
+      }
+    }
+
+    return parsedList;
+  }
+
+  // ==================== 寫入現有各模組（自動同步 Firebase） ====================
+  function dispatchItem(it) {
+    const name = (it.name || '').trim();
+    if (!name) { toast11('請先填寫名稱', true); return false; }
+
+    if (it.dest === 'food') {
+      const openBtn = document.getElementById('sp3-btn-open-add');
+      if (!openBtn) { toast11('搵唔到美食新增功能', true); return false; }
+      openBtn.click();
+
+      for (let guard = 0; guard < 12; guard++) {
+        const checkedWrong = Array.from(document.querySelectorAll('#sp3-food-modal [data-sp3-add-cat]'))
+          .find(b => b.getAttribute('data-sp3-add-cat') !== it.foodCatId && (b.textContent || '').trim().startsWith('✓'));
+        if (!checkedWrong) break;
+        checkedWrong.click();
+      }
+      const targetChip = document.querySelector('#sp3-food-modal [data-sp3-add-cat="' + CSS.escape(it.foodCatId) + '"]');
+      if (targetChip && !(targetChip.textContent || '').trim().startsWith('✓')) {
+        targetChip.click();
+      }
+
+      const nEl = document.getElementById('sp3-add-name');
+      const aEl = document.getElementById('sp3-add-addr');
+      const rEl = document.getElementById('sp3-add-res');
+      const pEl = document.getElementById('sp3-add-pay');
+      const ntEl = document.getElementById('sp3-add-note');
+      if (nEl) nEl.value = name;
+      if (aEl) aEl.value = it.addr || '';
+      if (rEl && it.res) rEl.value = it.res;
+      if (pEl) pEl.value = it.pay || '';
+      if (ntEl) ntEl.value = it.note || '';
+
+      document.getElementById('sp3-btn-save-food')?.click();
+      return true;
+    }
+
+    if (it.dest === 'guide') {
+      const addGuideBtn = document.getElementById('p8-btn-add-guide');
+      if (!addGuideBtn) {
+        toast11('未安裝 v8 購物攻略增刪模組，請改揀「💝 購物願望」', true);
+        return false;
+      }
+      addGuideBtn.click();
+      const nEl = document.getElementById('p8-g-name');
+      const tEl = document.getElementById('p8-g-tag');
+      const aEl = document.getElementById('p8-g-addr');
+      const dEl = document.getElementById('p8-g-desc');
+      if (nEl) nEl.value = name;
+      if (tEl) tEl.value = it.guideTag || '🛍️ 必逛掃貨';
+      if (aEl) aEl.value = it.addr || '';
+      if (dEl) dEl.value = [it.pay ? ('價位/付款：' + it.pay) : '', it.note || ''].filter(Boolean).join(' · ');
+      document.getElementById('p8-btn-save-guide')?.click();
+      return true;
+    }
+
+    if (it.dest === 'wish') {
+      const openWish = document.getElementById('p6-open-wish');
+      if (!openWish) { toast11('搵唔到購物願望清單模組', true); return false; }
+      openWish.click();
+      const openForm = document.getElementById('p6-w-open-form');
+      if (openForm) openForm.click();
+
+      const whoBtn = document.querySelector('#p6-wish-modal [data-p6-wwho="' + CSS.escape(it.wishWho || 'BOTH') + '"]');
+      if (whoBtn) whoBtn.click();
+
+      const nEl = document.getElementById('p6-w-name');
+      const pEl = document.getElementById('p6-w-place');
+      const ntEl = document.getElementById('p6-w-note');
+      if (nEl) nEl.value = name;
+      if (pEl) pEl.value = it.addr || '';
+      if (ntEl) ntEl.value = [it.pay || '', it.note || ''].filter(Boolean).join(' · ');
+
+      document.getElementById('p6-w-save')?.click();
+      document.getElementById('p6-wish-modal')?.classList.add('hidden');
+      return true;
+    }
+
+    if (it.dest === 'itin') {
+      const curAct = document.querySelector('#day-strip .day-pill.active');
+      const prevIdx = curAct ? curAct.getAttribute('data-day-idx') : null;
+      const targetDayBtn = document.querySelector('#day-strip [data-day-idx="' + it.itinDayIdx + '"]');
+      if (targetDayBtn) targetDayBtn.click();
+
+      const tmEl = document.getElementById('new-stop-time');
+      const tiEl = document.getElementById('new-stop-title');
+      const caEl = document.getElementById('new-stop-cash');
+      const ntEl = document.getElementById('new-stop-note');
+      if (tmEl) tmEl.value = (it.itinTime || '').trim() || '彈性';
+      if (tiEl) tiEl.value = name;
+      if (caEl) {
+        const m = String(it.pay || '').replace(/,/g, '').match(/\d+/);
+        caEl.value = m ? m[0] : '';
+      }
+      if (ntEl) ntEl.value = [it.addr ? ('📍 ' + it.addr) : '', it.note || ''].filter(Boolean).join(' · ');
+
+      document.getElementById('btn-save-new-stop')?.click();
+
+      if (prevIdx !== null && String(prevIdx) !== String(it.itinDayIdx)) {
+        document.querySelector('#day-strip [data-day-idx="' + prevIdx + '"]')?.click();
+      }
+      return true;
+    }
+
+    return false;
+  }
+
+  // ==================== 彈窗介面 ====================
+  function renderModal() {
+    const box = document.getElementById('p11-modal-box');
+    if (!box) return;
+
+    const foodCats = getFoodCategories();
+    const members = getMembers();
+    const totalDays = getTotalDays();
+    const unsavedCnt = items.filter(x => !x.saved).length;
+
+    const cardsHtml = items.map((it, idx) => {
+      let subHtml = '';
+      if (it.dest === 'food') {
+        subHtml =
+          '<div class="p11-sub-box">' +
+            '<div class="opt-grid-2">' +
+              '<div><label class="memo-label">放入邊個美食分類？</label>' +
+              '<select class="field-select" data-p11-f="foodCatId" data-p11-i="' + idx + '">' +
+                foodCats.map(c => '<option value="' + esc11(c.id) + '" ' + (it.foodCatId === c.id ? 'selected' : '') + '>' + esc11(c.name) + '</option>').join('') +
+              '</select></div>' +
+              '<div><label class="memo-label">預約狀態</label>' +
+              '<select class="field-select" data-p11-f="res" data-p11-i="' + idx + '">' +
+                '<option value="none" ' + (it.res === 'none' ? 'selected' : '') + '>🟢 唔使預約</option>' +
+                '<option value="rec" ' + (it.res === 'rec' ? 'selected' : '') + '>🟠 推介預約</option>' +
+                '<option value="must" ' + (it.res === 'must' ? 'selected' : '') + '>🔴 一定要預約</option>' +
+                '<option value="booked" ' + (it.res === 'booked' ? 'selected' : '') + '>✅ 已預約</option>' +
+              '</select></div>' +
+            '</div>' +
+          '</div>';
+      } else if (it.dest === 'guide') {
+        subHtml =
+          '<div class="p11-sub-box">' +
+            '<label class="memo-label">購物攻略標籤</label>' +
+            '<input class="field-input" type="text" value="' + esc11(it.guideTag) + '" data-p11-f="guideTag" data-p11-i="' + idx + '" placeholder="例：🛍️ 必逛掃貨 / 🧸 公仔周邊">' +
+          '</div>';
+      } else if (it.dest === 'wish') {
+        subHtml =
+          '<div class="p11-sub-box">' +
+            '<label class="memo-label">邊個想買？</label>' +
+            '<select class="field-select" data-p11-f="wishWho" data-p11-i="' + idx + '">' +
+              members.map(m => '<option value="' + esc11(m.id) + '" ' + (it.wishWho === m.id ? 'selected' : '') + '>💝 ' + esc11(m.name) + '</option>').join('') +
+              '<option value="BOTH" ' + (it.wishWho === 'BOTH' ? 'selected' : '') + '>👫 一齊買</option>' +
+            '</select>' +
+          '</div>';
+      } else {
+        const dayOpts = [];
+        for (let d = 0; d < totalDays; d++) {
+          dayOpts.push('<option value="' + d + '" ' + (Number(it.itinDayIdx) === d ? 'selected' : '') + '>Day ' + (d + 1) + '</option>');
+        }
+        subHtml =
+          '<div class="p11-sub-box">' +
+            '<div class="opt-grid-2">' +
+              '<div><label class="memo-label">排入邊一日？</label><select class="field-select" data-p11-f="itinDayIdx" data-p11-i="' + idx + '">' + dayOpts.join('') + '</select></div>' +
+              '<div><label class="memo-label">預計時間</label><input class="field-input" type="text" value="' + esc11(it.itinTime) + '" data-p11-f="itinTime" data-p11-i="' + idx + '" placeholder="例：15:00"></div>' +
+            '</div>' +
+          '</div>';
+      }
+
+      return '<div class="p11-card ' + (it.saved ? 'saved' : '') + '">' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">' +
+          '<span class="badge ' + (it.saved ? 'badge-emerald' : 'badge-indigo') + '">' + (it.saved ? '✅ 已填入' : ('拆出項目 #' + (idx + 1))) + '</span>' +
+          '<button type="button" class="btn btn-danger-soft btn-sm" style="padding:2px 7px;font-size:10px;" data-p11-del="' + idx + '">移除</button>' +
+        '</div>' +
+        '<div><label class="memo-label">店舖／餐廳／物品名稱 *</label>' +
+        '<input class="field-input" type="text" value="' + esc11(it.name) + '" data-p11-f="name" data-p11-i="' + idx + '" placeholder="店名或商品名稱"></div>' +
+        '<div class="opt-grid-2">' +
+          '<div><label class="memo-label">地址／邊度買</label><input class="field-input" type="text" value="' + esc11(it.addr) + '" data-p11-f="addr" data-p11-i="' + idx + '" placeholder="選填"></div>' +
+          '<div><label class="memo-label">價位／付款</label><input class="field-input" type="text" value="' + esc11(it.pay) + '" data-p11-f="pay" data-p11-i="' + idx + '" placeholder="選填"></div>' +
+        '</div>' +
+        '<div><label class="memo-label">備註（必點／必買／營業時間）</label>' +
+        '<input class="field-input" type="text" value="' + esc11(it.note) + '" data-p11-f="note" data-p11-i="' + idx + '" placeholder="選填"></div>' +
+        '<div>' +
+          '<label class="memo-label">👉 揀填入去邊度？</label>' +
+          '<div class="p11-dest-grid">' +
+            '<button type="button" class="p11-dest-btn ' + (it.dest === 'food' ? 'active' : '') + '" data-p11-dest="food" data-p11-i="' + idx + '">🍽️ 美食地圖</button>' +
+            '<button type="button" class="p11-dest-btn ' + (it.dest === 'guide' ? 'active' : '') + '" data-p11-dest="guide" data-p11-i="' + idx + '">🛍️ 購物攻略</button>' +
+            '<button type="button" class="p11-dest-btn ' + (it.dest === 'wish' ? 'active' : '') + '" data-p11-dest="wish" data-p11-i="' + idx + '">💝 購物願望</button>' +
+            '<button type="button" class="p11-dest-btn ' + (it.dest === 'itin' ? 'active' : '') + '" data-p11-dest="itin" data-p11-i="' + idx + '">📅 每日行程</button>' +
+          '</div>' +
+        '</div>' +
+        subHtml +
+        '<button type="button" class="btn ' + (it.saved ? 'btn-soft' : 'btn-primary') + ' btn-full btn-sm" data-p11-commit="' + idx + '" ' + (it.saved ? 'disabled' : '') + '>' +
+          (it.saved ? '✅ 已填入 App' : '✅ 確認填入所選位置') +
+        '</button>' +
+      '</div>';
+    }).join('');
+
+    box.innerHTML =
+      '<div class="modal-head">' +
+        '<div><h3 class="modal-title">📋 免 Key 快速拆店填入</h3>' +
+        '<div class="card-sub">唔使 API Key、唔使 VPN，香港同日本即時用到</div></div>' +
+        '<button type="button" class="modal-close" id="p11-close">✕</button>' +
+      '</div>' +
+      '<div class="p11-tip-box">' +
+        '💡 <b>3 種最爽用法：</b><br>' +
+        '1. <b>iPhone 截圖</b>：喺相簿長按張圖嘅字複製（原況文字），貼落下面。<br>' +
+        '2. <b>IG / YouTube / Google Maps</b>：直接複製貼文名單或地圖分享貼入。<br>' +
+        '3. <b>直接貼我幫你整理嘅清單</b>：格式支援逐行、<code>店名 | 地址 | 備註</code> 或 JSON。' +
+      '</div>' +
+      '<textarea id="p11-raw-input" class="p11-textarea" placeholder="貼上文字，例：\n1. 博多一雙拉麵 | 博多駅東3-1-6 | 必點泡系豚骨，只收現金\n2. 天神 PARCO 8F | 天神站直結 | 買公仔同限定周邊">' + esc11(rawText) + '</textarea>' +
+      '<div class="opt-grid-2">' +
+        '<button type="button" class="btn btn-primary btn-sm" id="p11-btn-parse">✨ 一鍵智能拆成卡片</button>' +
+        '<button type="button" class="btn btn-outline btn-sm" id="p11-btn-add-blank">＋ 開空白卡手動填</button>' +
+      '</div>' +
+      (statusMsg ? '<div class="p11-status ' + (statusWarn ? 'warn' : '') + '">' + esc11(statusMsg) + '</div>' : '') +
+      (unsavedCnt > 1 ? '<button type="button" class="btn btn-navy btn-full btn-sm" id="p11-commit-all">🚀 一鍵全部填入 (' + unsavedCnt + ' 項)</button>' : '') +
+      '<div style="display:flex;flex-direction:column;gap:9px;">' + cardsHtml + '</div>';
+  }
+
+  function injectUI() {
+    const fab = document.querySelector('.fab-stack');
+    if (fab && !document.getElementById('p11-fab-import')) {
+      const btn = document.createElement('button');
+      btn.id = 'p11-fab-import';
+      btn.type = 'button';
+      btn.className = 'fab-btn fab-p11';
+      btn.textContent = '📋 貼字拆店';
+      fab.insertBefore(btn, fab.firstChild);
+    }
+
+    const host = document.querySelector('.app-shell') || document.body;
+    if (!document.getElementById('p11-modal')) {
+      const m = document.createElement('div');
+      m.id = 'p11-modal';
+      m.className = 'modal-backdrop hidden';
+      m.style.zIndex = '121';
+      m.innerHTML = '<div id="p11-modal-box" class="modal-box no-scrollbar"></div>';
+      host.appendChild(m);
+    }
+  }
+
+  function bindEvents() {
+    document.addEventListener('click', (e) => {
+      const t = e.target;
+
+      if (t.closest('#p11-fab-import')) {
+        renderModal();
+        document.getElementById('p11-modal')?.classList.remove('hidden');
+        return;
+      }
+
+      if (t.closest('#p11-close') || t.id === 'p11-modal') {
+        document.getElementById('p11-modal')?.classList.add('hidden');
+        return;
+      }
+
+      if (t.closest('#p11-btn-parse')) {
+        rawText = document.getElementById('p11-raw-input')?.value || '';
+        const parsed = parseSmartText(rawText);
+        if (!parsed.length) {
+          statusMsg = '請先喺上面貼入店名、地址或清單文字再按拆卡！';
+          statusWarn = true;
+        } else {
+          items = parsed;
+          statusMsg = '✨ 已幫你拆好 ' + items.length + ' 張卡片！你可以逐格改字、揀填入邊度，再按「確認填入」：';
+          statusWarn = false;
+        }
+        renderModal();
+        return;
+      }
+
+      if (t.closest('#p11-btn-add-blank')) {
+        const defCat = getFoodCategories()[0]?.id || 'video';
+        const mems = getMembers();
+        items.unshift(makeCardObj({ name: '', addr: '', pay: '', note: '', dest: 'food' }, defCat, mems[1]?.id || mems[0]?.id || 'BOTH', getCurrentDayIdx()));
+        statusMsg = '已開一張新卡，填好之後揀擺去邊度再按「確認填入」即可：';
+        statusWarn = false;
+        renderModal();
+        return;
+      }
+
+      const destBtn = t.closest('[data-p11-dest]');
+      if (destBtn) {
+        const idx = Number(destBtn.getAttribute('data-p11-i'));
+        if (items[idx]) {
+          items[idx].dest = destBtn.getAttribute('data-p11-dest');
+          renderModal();
+        }
+        return;
+      }
+
+      const delBtn = t.closest('[data-p11-del]');
+      if (delBtn) {
+        items.splice(Number(delBtn.getAttribute('data-p11-del')), 1);
+        renderModal();
+        return;
+      }
+
+      const commitBtn = t.closest('[data-p11-commit]');
+      if (commitBtn) {
+        const idx = Number(commitBtn.getAttribute('data-p11-commit'));
+        const it = items[idx];
+        if (it && !it.saved && dispatchItem(it)) {
+          it.saved = true;
+          renderModal();
+          toast11('✅ 已將「' + it.name + '」填入所選位置！');
+        }
+        return;
+      }
+
+      if (t.closest('#p11-commit-all')) {
+        let okCnt = 0;
+        items.forEach(it => {
+          if (!it.saved && dispatchItem(it)) {
+            it.saved = true;
+            okCnt++;
+          }
+        });
+        renderModal();
+        if (okCnt > 0) toast11('🚀 已一次過填入 ' + okCnt + ' 個項目並同步！');
+        return;
+      }
+    });
+
+    document.addEventListener('input', (e) => {
+      const t = e.target;
+      if (t.id === 'p11-raw-input') { rawText = t.value; return; }
+      const f = t.getAttribute && t.getAttribute('data-p11-f');
+      if (!f) return;
+      const idx = Number(t.getAttribute('data-p11-i'));
+      if (items[idx]) items[idx][f] = t.value;
+    });
+
+    document.addEventListener('change', (e) => {
+      const t = e.target;
+      const f = t.getAttribute && t.getAttribute('data-p11-f');
+      if (!f) return;
+      const idx = Number(t.getAttribute('data-p11-i'));
+      if (items[idx]) items[idx][f] = t.value;
+    });
+  }
+
+  function bootPack11() {
+    injectUI();
+    bindEvents();
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(bootPack11, 420));
+  else setTimeout(bootPack11, 420);
+})();
+</script>
+<!-- ===== END UPGRADE PACK v11 ===== -->
 </body>
 </html>
