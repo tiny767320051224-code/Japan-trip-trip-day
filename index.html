@@ -13669,5 +13669,144 @@
 })();
 </script>
 <!-- ===== END UPGRADE PACK v11 ===== -->
+  <!-- ===== UPGRADE PACK v12: 自訂餐廳補齊「❤️ 收藏心心」＋「↗ 地圖捷徑」(自動計入收藏分類、擲骰仔同 Firebase 同步) ===== -->
+<script>
+(function () {
+  'use strict';
+
+  const BASE_KEY = 'japan_trip_trip_day_v1';
+  let listObs = null;
+  let barObs = null;
+  let syncQueued = false;
+
+  function esc12(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&').replace(/</g, '<')
+      .replace(/>/g, '>').replace(/"/g, '"');
+  }
+
+  function getFavList() {
+    try {
+      const st = JSON.parse(localStorage.getItem(BASE_KEY) || '{}');
+      return Array.isArray(st.favorites) ? st.favorites : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function getCardResKey(card) {
+    const btn = card.querySelector('.sp3-res-wrap button');
+    if (!btn) return 'none';
+    if (btn.classList.contains('sp3-res-must')) return 'must';
+    if (btn.classList.contains('sp3-res-rec')) return 'rec';
+    if (btn.classList.contains('sp3-res-booked')) return 'booked';
+    return 'none';
+  }
+
+  function syncCustomFavs() {
+    syncQueued = false;
+    const listEl = document.getElementById('food-list') || document.getElementById('food-list-container');
+    if (!listEl) return;
+
+    if (listObs) listObs.disconnect();
+    if (barObs) barObs.disconnect();
+
+    try {
+      const favs = getFavList();
+      const favChip = document.querySelector('#sp3-cat-bar [data-sp3-cat="fav"]');
+      const isFavTab = !!(favChip && /dc2626|220,\s*38,\s*38/i.test(favChip.getAttribute('style') || ''));
+      const activeRes = document.querySelector('#sp3-res-bar .sp3-res-chip.active')?.getAttribute('data-sp3-res') || 'all';
+
+      // 1. 幫每張自訂餐廳卡右上角補齊「❤️/🤍 心心」同「↗ 導航」按鈕
+      const customCards = Array.from(listEl.querySelectorAll('.food-card.sp3-custom-card'));
+      customCards.forEach(card => {
+        const fid = card.getAttribute('data-fly-food');
+        if (!fid) return;
+        const isFav = favs.indexOf(fid) !== -1;
+        const topEl = card.querySelector('.food-top');
+        if (!topEl) return;
+
+        let btns = topEl.querySelector('.food-icon-btns');
+        if (!btns) {
+          const navHref = card.querySelector('a.sp3-mini-btn.nav')?.getAttribute('href') ||
+            ('https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent((card.querySelector('.food-name')?.textContent || '').trim()));
+          btns = document.createElement('div');
+          btns.className = 'food-icon-btns';
+          btns.innerHTML =
+            '<button type="button" class="icon-sq-btn ' + (isFav ? 'fav-on' : '') + '" data-fav-food="' + esc12(fid) + '" aria-label="收藏">' + (isFav ? '❤️' : '🤍') + '</button>' +
+            '<a class="icon-sq-btn gmap" href="' + esc12(navHref) + '" target="_blank" rel="noopener" data-stop-prop="1" aria-label="Google Maps 導航">↗</a>';
+          topEl.appendChild(btns);
+        } else {
+          const favBtn = btns.querySelector('[data-fav-food]');
+          if (favBtn) {
+            favBtn.classList.toggle('fav-on', isFav);
+            const wantTxt = isFav ? '❤️' : '🤍';
+            if (favBtn.textContent !== wantTxt) favBtn.textContent = wantTxt;
+          }
+        }
+
+        // 2. 如果而家揀咗「❤️ 收藏」分頁，確保已按心心嘅自訂餐廳會正常顯示
+        if (isFavTab) {
+          const passRes = (activeRes === 'all') || (getCardResKey(card) === activeRes);
+          card.classList.toggle('hidden', !(isFav && passRes));
+        }
+      });
+
+      // 3. 更新「❤️ 收藏 (N)」粒掣嘅總數（將系統餐廳＋自訂餐廳一齊計入去）
+      if (favChip) {
+        const totalFav = listEl.querySelectorAll('.food-card .icon-sq-btn.fav-on').length;
+        const nextLabel = '❤️ 收藏 (' + totalFav + ')';
+        if (favChip.textContent !== nextLabel) favChip.textContent = nextLabel;
+      }
+
+      // 4. 喺「❤️ 收藏」分頁重新計算「顯示 X 間」同空狀態
+      if (isFavTab) {
+        const allCards = listEl.querySelectorAll('.food-card').length;
+        const visCnt = listEl.querySelectorAll('.food-card:not(.hidden)').length;
+        const cntPill = document.getElementById('food-count-pill');
+        if (cntPill && allCards > 0) cntPill.textContent = '顯示 ' + visCnt + ' 間';
+        const emptyEl = document.getElementById('sp3-food-empty');
+        if (emptyEl) emptyEl.classList.toggle('hidden', !(allCards > 0 && visCnt === 0));
+      }
+    } finally {
+      if (listObs) listObs.observe(listEl, { childList: true });
+      const catBar = document.getElementById('sp3-cat-bar');
+      if (barObs && catBar) barObs.observe(catBar, { childList: true });
+    }
+  }
+
+  function scheduleSync() {
+    if (syncQueued) return;
+    syncQueued = true;
+    setTimeout(syncCustomFavs, 0);
+  }
+
+  function bootPack12() {
+    const listEl = document.getElementById('food-list') || document.getElementById('food-list-container');
+    if (listEl) {
+      listObs = new MutationObserver(scheduleSync);
+      listObs.observe(listEl, { childList: true });
+    }
+    const catBar = document.getElementById('sp3-cat-bar');
+    if (catBar) {
+      barObs = new MutationObserver(scheduleSync);
+      barObs.observe(catBar, { childList: true });
+    }
+
+    document.addEventListener('click', (e) => {
+      if (e.target.closest && e.target.closest('[data-fav-food], [data-sp3-cat], [data-sp3-res], #sp3-btn-save-food, #p11-commit-all, [data-p11-commit]')) {
+        setTimeout(scheduleSync, 30);
+      }
+    });
+
+    syncCustomFavs();
+    setTimeout(syncCustomFavs, 500);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(bootPack12, 440));
+  else setTimeout(bootPack12, 440);
+})();
+</script>
+<!-- ===== END UPGRADE PACK v12 ===== -->
 </body>
 </html>
