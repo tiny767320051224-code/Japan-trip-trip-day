@@ -14882,5 +14882,696 @@
 })();
 </script>
 <!-- ===== END UPGRADE PACK v14 ===== -->
+  <!-- ===== UPGRADE PACK v15: 每日深色主題卡自由編輯 + 系統預設行程可刪除與還原 + 現金重計 (自動同步 Firebase) ===== -->
+<style>
+  .p15-hero-edit-btn {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 800;
+    background: rgba(255, 255, 255, 0.16); color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.28); cursor: pointer;
+    backdrop-filter: blur(4px); transition: transform 0.12s ease;
+  }
+  .p15-hero-edit-btn:active { transform: scale(0.95); }
+
+  .p15-stop-del-btn {
+    display: inline-flex; align-items: center; gap: 3px;
+    padding: 4px 8px; border-radius: 9px; font-size: 11px; font-weight: 800;
+    background: #fef2f2; color: #dc2626; border: 1px solid #fecaca;
+    cursor: pointer; flex-shrink: 0; transition: transform 0.12s ease;
+  }
+  .p15-stop-del-btn.compact { padding: 3px 7px; font-size: 10px; border-radius: 8px; }
+  .p15-stop-del-btn:active { transform: scale(0.95); }
+
+  .p15-restore-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: #f8fafc; border: 1px dashed #cbd5e1; border-radius: 13px;
+    padding: 8px 11px; margin-bottom: 8px;
+  }
+  .p15-empty-day {
+    background: #ffffff; border: 1.5px dashed #cbd5e1; border-radius: 16px;
+    padding: 22px 14px; text-align: center; color: #64748b;
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+  }
+  .p15-restore-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 9px 10px;
+  }
+</style>
+
+<script>
+(function () {
+  'use strict';
+
+  const P15_KEY = 'jttd_pack15_itin_ctrl_v1';
+  const LIVE_CFG_KEY = 'jttd_live_sync_cfg_v1';
+  const CLIENT_ID_KEY = 'jttd_live_client_id_v1';
+  const V6_KEY = 'jttd_pack6_unified_v1';
+
+  function defaultP15() {
+    return {
+      updatedAt: 0,
+      dayEdits: {},      // { "cityKey::d3": { label, title, desc, hideTip, tip } }
+      deletedStops: {}   // { stopKey: { title, time, dayIdx, cityKey } }
+    };
+  }
+
+  let p15 = defaultP15();
+  let modalMode = ''; // 'editHero' | 'restoreStops'
+  let heroCtx = null;
+  let obsTimeline = null;
+  let obsStrip = null;
+  let obsHero = null;
+  let obsHdr = null;
+  let syncClientId = '';
+  let syncLastRoom = '';
+  let syncPushT = null;
+  let syncPushing = false;
+  let syncPulling = false;
+  let applyScheduled = false;
+
+  function esc15(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&').replace(/</g, '<')
+      .replace(/>/g, '>').replace(/"/g, '"');
+  }
+
+  let t15 = null;
+  function toast15(msg, warn) {
+    const el = document.getElementById('toast');
+    if (!el) return;
+    const ico = document.getElementById('toast-ico');
+    const txt = document.getElementById('toast-msg') || document.getElementById('toast-message');
+    if (ico) ico.textContent = warn ? '⚠️' : '✅';
+    if (txt) txt.textContent = msg;
+    el.classList.add('show');
+    el.classList.remove('opacity-0');
+    clearTimeout(t15);
+    t15 = setTimeout(() => el.classList.remove('show'), 2500);
+  }
+
+  function getClientId() {
+    if (syncClientId) return syncClientId;
+    try { syncClientId = localStorage.getItem(CLIENT_ID_KEY) || ('p15_' + Date.now().toString(36)); }
+    catch (e) { syncClientId = 'p15_' + Math.random().toString(36).slice(2, 8); }
+    return syncClientId;
+  }
+
+  function getCityKey() {
+    return (document.getElementById('hdr-title')?.textContent || 'default').trim();
+  }
+
+  function getActiveDayIdx() {
+    const act = document.querySelector('#day-strip .day-pill.active');
+    if (act) {
+      const idx = parseInt(act.getAttribute('data-day-idx'), 10);
+      if (!isNaN(idx)) return idx;
+    }
+    return 0;
+  }
+
+  function makeDayKey(dayIdx) {
+    return getCityKey() + '::d' + dayIdx;
+  }
+
+  function getRate() {
+    try {
+      const v6 = JSON.parse(localStorage.getItem(V6_KEY) || 'null');
+      if (v6 && typeof v6.rate === 'number' && v6.rate > 0) return v6.rate;
+    } catch (e) {}
+    return 0.0485;
+  }
+
+  function loadP15() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(P15_KEY) || 'null');
+      if (raw && typeof raw === 'object') {
+        p15.updatedAt = Number(raw.updatedAt) || 0;
+        p15.dayEdits = (raw.dayEdits && typeof raw.dayEdits === 'object') ? raw.dayEdits : {};
+        p15.deletedStops = (raw.deletedStops && typeof raw.deletedStops === 'object') ? raw.deletedStops : {};
+      }
+    } catch (e) {
+      p15 = defaultP15();
+    }
+  }
+
+  function saveP15(fromRemote) {
+    if (!fromRemote) p15.updatedAt = Date.now();
+    try { localStorage.setItem(P15_KEY, JSON.stringify(p15)); } catch (e) {}
+    applyAllNow();
+    if (!fromRemote) schedulePush15();
+  }
+
+  // ==================== Firebase 自動同步 (/rooms/<room>__pack15.json) ====================
+  function readLiveCfg() {
+    try {
+      const c = JSON.parse(localStorage.getItem(LIVE_CFG_KEY) || '{}');
+      if (c && c.enabled && c.url && c.room) return c;
+    } catch (e) {}
+    return null;
+  }
+
+  function getPack15Endpoint(cfg, sub) {
+    const base = cfg.url.replace(/\/+$/, '') + '/rooms/' + encodeURIComponent(cfg.room + '__pack15');
+    return sub ? (base + '/' + sub + '.json') : (base + '.json');
+  }
+
+  async function pushPack15() {
+    const cfg = readLiveCfg();
+    if (!cfg || syncPushing) return;
+    syncPushing = true;
+    try {
+      const bodyStr = JSON.stringify({
+        updatedAt: p15.updatedAt || Date.now(),
+        clientId: getClientId(),
+        dayEdits: p15.dayEdits,
+        deletedStops: p15.deletedStops
+      });
+      const opts = { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: bodyStr, cache: 'no-store' };
+      if (new Blob([bodyStr]).size < 55000) opts.keepalive = true;
+      await fetch(getPack15Endpoint(cfg) + '?_t=' + Date.now(), opts);
+    } catch (e) {
+    } finally { syncPushing = false; }
+  }
+
+  function schedulePush15() {
+    if (!readLiveCfg()) return;
+    clearTimeout(syncPushT);
+    syncPushT = setTimeout(pushPack15, 160);
+  }
+
+  async function pullPack15(forceFull) {
+    const cfg = readLiveCfg();
+    if (!cfg || syncPulling || syncPushing) return;
+    const rk = cfg.url + '|' + cfg.room;
+    const changed = rk !== syncLastRoom;
+    syncLastRoom = rk;
+
+    syncPulling = true;
+    try {
+      if (!forceFull && !changed) {
+        const tr = await fetch(getPack15Endpoint(cfg, 'updatedAt') + '?_t=' + Date.now(), { cache: 'no-store' });
+        if (!tr.ok) return;
+        const rts = await tr.json();
+        if (typeof rts !== 'number' || rts <= p15.updatedAt) return;
+      }
+      const res = await fetch(getPack15Endpoint(cfg) + '?_t=' + Date.now(), { cache: 'no-store' });
+      if (!res.ok) return;
+      const remote = await res.json();
+      if (remote && remote.updatedAt) {
+        if (remote.clientId === getClientId() && !changed) return;
+        if (remote.updatedAt > p15.updatedAt || changed) {
+          p15.dayEdits = (remote.dayEdits && typeof remote.dayEdits === 'object') ? remote.dayEdits : {};
+          p15.deletedStops = (remote.deletedStops && typeof remote.deletedStops === 'object') ? remote.deletedStops : {};
+          p15.updatedAt = Number(remote.updatedAt) || Date.now();
+          saveP15(true);
+        }
+      } else if (p15.updatedAt > 0) {
+        pushPack15();
+      }
+    } catch (e) {
+    } finally { syncPulling = false; }
+  }
+
+  // ==================== 1. 深色每日主題卡＋頂部 Day 膠囊同步修改 ====================
+  function applyHeroAndStripEdits() {
+    const strip = document.getElementById('day-strip');
+    if (strip) {
+      if (obsStrip) obsStrip.disconnect();
+      try {
+        strip.querySelectorAll('.day-pill').forEach(pill => {
+          const idx = parseInt(pill.getAttribute('data-day-idx'), 10);
+          if (isNaN(idx)) return;
+          const ed = p15.dayEdits[makeDayKey(idx)];
+          const sub = pill.querySelector('.day-pill-sub');
+          if (ed && ed.label !== undefined && sub) {
+            if (sub.textContent !== ed.label) sub.textContent = ed.label;
+          }
+        });
+      } finally {
+        if (obsStrip) obsStrip.observe(strip, { childList: true });
+      }
+    }
+
+    const dayIdx = getActiveDayIdx();
+    const ed = p15.dayEdits[makeDayKey(dayIdx)];
+    const tagEl = document.getElementById('hero-day-tag');
+    const titleEl = document.getElementById('hero-title');
+    const descEl = document.getElementById('hero-desc');
+    const tipEl = document.getElementById('pacing-tip');
+
+    // 在深色卡頂部補上「✏️ 改主題」按鈕
+    if (tagEl && !document.getElementById('p15-btn-edit-hero')) {
+      const btn = document.createElement('button');
+      btn.id = 'p15-btn-edit-hero';
+      btn.type = 'button';
+      btn.className = 'p15-hero-edit-btn';
+      btn.textContent = '✏️ 改主題';
+      tagEl.insertAdjacentElement('afterend', btn);
+    }
+
+    if (obsHero) obsHero.disconnect();
+    try {
+      if (ed) {
+        if (tagEl && ed.label !== undefined) {
+          const cur = (tagEl.textContent || '').trim();
+          const bIdx = cur.indexOf('•');
+          const prefix = bIdx !== -1 ? cur.slice(0, bIdx).trim() : cur;
+          const next = ed.label ? (prefix + ' • ' + ed.label) : prefix;
+          if (cur !== next) tagEl.textContent = next;
+        }
+        if (titleEl && ed.title !== undefined && titleEl.textContent !== ed.title) {
+          titleEl.textContent = ed.title;
+        }
+        if (descEl && ed.desc !== undefined) {
+          if (descEl.textContent !== ed.desc) descEl.textContent = ed.desc;
+          descEl.classList.toggle('hidden', !ed.desc);
+        }
+        if (tipEl) {
+          const tipBox = tipEl.closest('.pacing-box') || tipEl.parentElement;
+          if (ed.hideTip) {
+            if (tipBox) tipBox.classList.add('hidden');
+          } else {
+            if (tipBox) tipBox.classList.remove('hidden');
+            if (ed.tip && tipEl.textContent !== ed.tip) tipEl.textContent = ed.tip;
+          }
+        }
+      } else {
+        if (descEl) descEl.classList.remove('hidden');
+        if (tipEl) {
+          const tipBox = tipEl.closest('.pacing-box') || tipEl.parentElement;
+          if (tipBox) tipBox.classList.remove('hidden');
+        }
+      }
+    } finally {
+      if (obsHero && tagEl) obsHero.observe(tagEl, { childList: true, characterData: true, subtree: true });
+    }
+  }
+
+  // ==================== 2. 系統預設行程卡片：刪除按鈕 + 還原列 + 重計現金 ====================
+  function getStopKey(item) {
+    const p4Id = item.getAttribute('data-p4-stop');
+    if (p4Id) return p4Id;
+    const tog = item.querySelector('[data-toggle-stop]');
+    if (tog) return tog.getAttribute('data-toggle-stop');
+    const up = item.dataset && item.dataset.upStopId;
+    if (up) return up;
+    const t = (item.querySelector('.stop-title')?.textContent || '').trim();
+    return t ? ('st_' + getActiveDayIdx() + '_' + t.slice(0, 36)) : '';
+  }
+
+  function updateCashEstimateIfNeeded(hasDeletedOnToday) {
+    const listEl = document.getElementById('timeline-list');
+    if (!listEl || !hasDeletedOnToday) return;
+
+    const itinTab = document.getElementById('tab-itinerary');
+    if (!itinTab) return;
+    const cashCard = Array.from(itinTab.querySelectorAll('div')).find(el =>
+      el.children.length >= 2 &&
+      (el.textContent || '').includes('今日建議最少攜帶現金') &&
+      el.textContent.length < 180
+    );
+    if (!cashCard) return;
+
+    let totalJpy = 0;
+    listEl.querySelectorAll(':scope > .stop-item').forEach(item => {
+      item.querySelectorAll('.badge').forEach(b => {
+        const m = (b.textContent || '').match(/現金\s*[¥￥]\s*([\d,]+)/);
+        if (m) totalJpy += parseInt(m[1].replace(/,/g, ''), 10) || 0;
+      });
+    });
+
+    const rate = getRate();
+    const hkd = Math.round(totalJpy * rate);
+    const jpyEl = Array.from(cashCard.querySelectorAll('*')).find(n =>
+      n.children.length === 0 && /^[¥￥]\s*[\d,]+$/.test((n.textContent || '').trim())
+    );
+    const hkdEl = Array.from(cashCard.querySelectorAll('*')).find(n =>
+      n.children.length === 0 && /^約\s*HK\$\s*[\d,]+$/.test((n.textContent || '').trim())
+    );
+
+    const jpyTxt = '¥' + totalJpy.toLocaleString('en-US');
+    const hkdTxt = '約 HK$' + hkd.toLocaleString('en-US');
+    if (jpyEl && jpyEl.textContent !== jpyTxt) jpyEl.textContent = jpyTxt;
+    if (hkdEl && hkdEl.textContent !== hkdTxt) hkdEl.textContent = hkdTxt;
+  }
+
+  function applyTimelineDeletes() {
+    const listEl = document.getElementById('timeline-list');
+    if (!listEl) return;
+
+    if (obsTimeline) obsTimeline.disconnect();
+    try {
+      const cityKey = getCityKey();
+      const dayIdx = getActiveDayIdx();
+      let removedAnyOnPage = false;
+
+      listEl.querySelectorAll('.p15-empty-day').forEach(n => n.remove());
+
+      Array.from(listEl.querySelectorAll(':scope > .stop-item')).forEach(item => {
+        // 已經有原版刪除掣（自訂行程／美食行程）嘅卡唔使重複加
+        if (item.querySelector('[data-del-stop], [data-p4-del-stop]')) return;
+
+        const sKey = item.getAttribute('data-p15-skey') || getStopKey(item);
+        if (!sKey) return;
+        item.setAttribute('data-p15-skey', sKey);
+
+        if (p15.deletedStops[sKey]) {
+          item.remove();
+          removedAnyOnPage = true;
+          return;
+        }
+
+        const card = item.querySelector('.stop-card');
+        if (!card || card.querySelector('.p15-stop-del-btn')) return;
+
+        const title = (card.querySelector('.stop-title')?.textContent || '行程項目').trim();
+        const time = (card.querySelector('.stop-time')?.textContent || '').trim();
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'p15-stop-del-btn compact';
+        btn.setAttribute('data-stop-prop', '1');
+        btn.setAttribute('data-p15-del-stop', sKey);
+        btn.setAttribute('data-p15-stitle', title);
+        btn.setAttribute('data-p15-stime', time);
+        btn.textContent = '🗑 刪除';
+
+        // 優先放喺底欄憑證／拖曳嗰行，唔會擠逼頂部按鈕
+        const voucherBtn = card.querySelector('.up-voucher-btn, [data-up-voucher], .up-down-btn, .up-up-btn');
+        if (voucherBtn && voucherBtn.parentElement) {
+          voucherBtn.parentElement.appendChild(btn);
+        } else {
+          const actBox = card.querySelector('.stop-actions');
+          if (actBox) {
+            actBox.style.flexWrap = 'wrap';
+            actBox.style.justifyContent = 'flex-end';
+            actBox.appendChild(btn);
+          } else {
+            card.appendChild(btn);
+          }
+        }
+      });
+
+      const deletedToday = Object.entries(p15.deletedStops).filter(([, v]) =>
+        v && v.cityKey === cityKey && Number(v.dayIdx) === dayIdx
+      );
+
+      let rBar = document.getElementById('p15-restore-bar');
+      if (deletedToday.length > 0) {
+        if (!rBar) {
+          rBar = document.createElement('div');
+          rBar.id = 'p15-restore-bar';
+          rBar.className = 'p15-restore-bar';
+          listEl.insertAdjacentElement('beforebegin', rBar);
+        }
+        rBar.innerHTML =
+          '<span style="font-size:11px;font-weight:800;color:#475569;">🗑 今日已隱藏 ' + deletedToday.length + ' 個預設行程</span>' +
+          '<button type="button" class="btn btn-outline btn-sm" id="p15-btn-open-restore" style="padding:4px 10px;font-size:11px;">↺ 查看 / 還原</button>';
+        rBar.classList.remove('hidden');
+      } else if (rBar) {
+        rBar.classList.add('hidden');
+      }
+
+      const remainingStops = listEl.querySelectorAll(':scope > .stop-item').length;
+      if (remainingStops === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'p15-empty-day';
+        empty.innerHTML =
+          '<div style="font-size:26px;">🛌</div>' +
+          '<div style="font-size:13px;font-weight:900;color:#0f172a;">今日暫時冇排定行程</div>' +
+          '<div style="font-size:11px;line-height:1.45;">你可以就咁喺民宿慢活放鬆，或者撳上面「＋ 新增自訂行程」自由排返今日活動。</div>';
+        listEl.appendChild(empty);
+      }
+
+      updateCashEstimateIfNeeded(deletedToday.length > 0 || removedAnyOnPage);
+    } finally {
+      if (obsTimeline) obsTimeline.observe(listEl, { childList: true });
+    }
+  }
+
+  function applyAllNow() {
+    applyScheduled = false;
+    applyHeroAndStripEdits();
+    applyTimelineDeletes();
+  }
+
+  function scheduleApply() {
+    if (applyScheduled) return;
+    applyScheduled = true;
+    setTimeout(applyAllNow, 20);
+  }
+
+  function forceBaseItineraryRerender() {
+    const curIdx = getActiveDayIdx();
+    const pills = Array.from(document.querySelectorAll('#day-strip .day-pill'));
+    const curPill = pills.find(p => parseInt(p.getAttribute('data-day-idx'), 10) === curIdx);
+    const otherPill = pills.find(p => parseInt(p.getAttribute('data-day-idx'), 10) !== curIdx);
+    if (otherPill && curPill) {
+      otherPill.click();
+      curPill.click();
+    } else if (curPill) {
+      curPill.click();
+    }
+    setTimeout(applyAllNow, 60);
+  }
+
+  // ==================== 3. 彈窗：編輯每日主題 / 還原已刪行程 ====================
+  function renderModal() {
+    const box = document.getElementById('p15-modal-box');
+    if (!box) return;
+
+    if (modalMode === 'editHero' && heroCtx) {
+      const { dayIdx, hasSaved, vals } = heroCtx;
+      box.innerHTML =
+        '<div class="modal-head">' +
+          '<div><h3 class="modal-title">✏️ 編輯 Day ' + (dayIdx + 1) + ' 每日主題</h3>' +
+          '<div class="card-sub">會同步更新頂部 D' + (dayIdx + 1) + ' 標籤同深色大卡片並雲端同步</div></div>' +
+          '<button type="button" class="modal-close" data-p15-close="1">✕</button>' +
+        '</div>' +
+        '<div style="display:flex;flex-direction:column;gap:9px;">' +
+          '<div><label class="memo-label">1. 頂部短標籤（顯示喺 D' + (dayIdx + 1) + ' 粒掣）</label>' +
+          '<input id="p15-h-label" class="field-input" type="text" value="' + esc15(vals.label) + '" placeholder="例：民宿瞓覺 / 自由活動 / 天神掃街"></div>' +
+          '<div><label class="memo-label">2. 深色卡大標題 *</label>' +
+          '<input id="p15-h-title" class="field-input" type="text" value="' + esc15(vals.title) + '" placeholder="例：民宿慢活放鬆日・瞓到自然醒"></div>' +
+          '<div><label class="memo-label">3. 深色卡簡介（可留空隱藏）</label>' +
+          '<textarea id="p15-h-desc" class="field-textarea" rows="3" placeholder="寫低今日大概安排或備註...">' + esc15(vals.desc) + '</textarea></div>' +
+          '<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:9px;display:flex;flex-direction:column;gap:6px;">' +
+            '<label style="display:flex;align-items:center;gap:7px;font-size:12px;font-weight:800;color:#334155;cursor:pointer;">' +
+              '<input id="p15-h-hidetip" type="checkbox" ' + (vals.hideTip ? 'checked' : '') + ' style="width:16px;height:16px;">' +
+              '隱藏深色卡最底個「節奏小貼士」框' +
+            '</label>' +
+            '<input id="p15-h-tip" class="field-input" type="text" value="' + esc15(vals.tip) + '" placeholder="或自訂貼士文字（留空沿用預設）">' +
+          '</div>' +
+          '<div style="display:flex;gap:7px;">' +
+            (hasSaved ? '<button type="button" class="btn btn-soft btn-sm" id="p15-h-revert" style="flex-shrink:0;">↺ 還原預設</button>' : '') +
+            '<button type="button" class="btn btn-primary btn-full" id="p15-h-save">💾 儲存今日主題</button>' +
+          '</div>' +
+        '</div>';
+      return;
+    }
+
+    const cityKey = getCityKey();
+    const dayIdx = getActiveDayIdx();
+    const entries = Object.entries(p15.deletedStops).filter(([, v]) =>
+      v && v.cityKey === cityKey && Number(v.dayIdx) === dayIdx
+    );
+
+    box.innerHTML =
+      '<div class="modal-head">' +
+        '<div><h3 class="modal-title">↺ 還原 Day ' + (dayIdx + 1) + ' 已刪除行程</h3>' +
+        '<div class="card-sub">隨時恢復任何一個之前刪走嘅系統預設行程</div></div>' +
+        '<button type="button" class="modal-close" data-p15-close="1">✕</button>' +
+      '</div>' +
+      (entries.length
+        ? '<div style="display:flex;flex-direction:column;gap:7px;max-height:52vh;overflow-y:auto;">' +
+            entries.map(([k, v]) =>
+              '<div class="p15-restore-row">' +
+                '<div style="min-width:0;flex:1;">' +
+                  (v.time ? '<span class="badge badge-indigo" style="margin-right:5px;">' + esc15(v.time) + '</span>' : '') +
+                  '<span style="font-size:12px;font-weight:800;color:#0f172a;">' + esc15(v.title || k) + '</span>' +
+                '</div>' +
+                '<button type="button" class="btn btn-outline btn-sm" data-p15-res-stop="' + esc15(k) + '">↺ 還原</button>' +
+              '</div>'
+            ).join('') +
+          '</div>' +
+          '<button type="button" class="btn btn-navy btn-full btn-sm" id="p15-res-all-day">全部還原今日行程 (' + entries.length + ' 個)</button>'
+        : '<div style="text-align:center;font-size:12px;color:#64748b;padding:16px;">今日暫無已刪除嘅預設行程</div>');
+  }
+
+  function injectModal() {
+    const host = document.querySelector('.app-shell') || document.body;
+    if (!document.getElementById('p15-modal')) {
+      const m = document.createElement('div');
+      m.id = 'p15-modal';
+      m.className = 'modal-backdrop hidden';
+      m.style.zIndex = '126';
+      m.innerHTML = '<div id="p15-modal-box" class="modal-box no-scrollbar"></div>';
+      host.appendChild(m);
+    }
+  }
+
+  function bindEvents() {
+    document.addEventListener('click', (e) => {
+      const t = e.target;
+
+      if (t.closest('[data-p15-close]') || t.id === 'p15-modal') {
+        document.getElementById('p15-modal')?.classList.add('hidden');
+        return;
+      }
+
+      if (t.closest('#p15-btn-edit-hero')) {
+        const dayIdx = getActiveDayIdx();
+        const key = makeDayKey(dayIdx);
+        const saved = p15.dayEdits[key];
+        const actPillSub = document.querySelector('#day-strip .day-pill.active .day-pill-sub')?.textContent?.trim() || '';
+        const curTitle = document.getElementById('hero-title')?.textContent?.trim() || '';
+        const curDesc = document.getElementById('hero-desc')?.textContent?.trim() || '';
+
+        heroCtx = {
+          dayIdx,
+          key,
+          hasSaved: !!saved,
+          vals: {
+            label: saved?.label ?? actPillSub,
+            title: saved?.title ?? curTitle,
+            desc: saved?.desc ?? curDesc,
+            hideTip: !!saved?.hideTip,
+            tip: saved?.tip ?? ''
+          }
+        };
+        modalMode = 'editHero';
+        renderModal();
+        document.getElementById('p15-modal')?.classList.remove('hidden');
+        return;
+      }
+
+      if (t.closest('#p15-h-save') && heroCtx) {
+        const title = (document.getElementById('p15-h-title')?.value || '').trim();
+        if (!title) { toast15('深色卡大標題不能留空', true); return; }
+        p15.dayEdits[heroCtx.key] = {
+          label: (document.getElementById('p15-h-label')?.value || '').trim(),
+          title,
+          desc: (document.getElementById('p15-h-desc')?.value || '').trim(),
+          hideTip: !!document.getElementById('p15-h-hidetip')?.checked,
+          tip: (document.getElementById('p15-h-tip')?.value || '').trim()
+        };
+        saveP15(false);
+        document.getElementById('p15-modal')?.classList.add('hidden');
+        toast15('✅ 已更新 Day ' + (heroCtx.dayIdx + 1) + ' 主題並同步！');
+        return;
+      }
+
+      if (t.closest('#p15-h-revert') && heroCtx) {
+        delete p15.dayEdits[heroCtx.key];
+        saveP15(false);
+        forceBaseItineraryRerender();
+        document.getElementById('p15-modal')?.classList.add('hidden');
+        toast15('↺ 已還原今日原本主題');
+        return;
+      }
+
+      const delBtn = t.closest('[data-p15-del-stop]');
+      if (delBtn) {
+        e.stopPropagation();
+        const sKey = delBtn.getAttribute('data-p15-del-stop');
+        const stitle = delBtn.getAttribute('data-p15-stitle') || '行程項目';
+        const stime = delBtn.getAttribute('data-p15-stime') || '';
+        p15.deletedStops[sKey] = {
+          title: stitle,
+          time: stime,
+          dayIdx: getActiveDayIdx(),
+          cityKey: getCityKey()
+        };
+        saveP15(false);
+        toast15('🗑 已刪除「' + stitle + '」（可隨時按「↺ 查看 / 還原」）');
+        return;
+      }
+
+      if (t.closest('#p15-btn-open-restore')) {
+        modalMode = 'restoreStops';
+        renderModal();
+        document.getElementById('p15-modal')?.classList.remove('hidden');
+        return;
+      }
+
+      const resOne = t.closest('[data-p15-res-stop]');
+      if (resOne) {
+        delete p15.deletedStops[resOne.getAttribute('data-p15-res-stop')];
+        saveP15(false);
+        forceBaseItineraryRerender();
+        renderModal();
+        toast15('↺ 已還原該行程項目');
+        return;
+      }
+
+      if (t.closest('#p15-res-all-day')) {
+        const cityKey = getCityKey();
+        const dayIdx = getActiveDayIdx();
+        Object.keys(p15.deletedStops).forEach(k => {
+          const v = p15.deletedStops[k];
+          if (v && v.cityKey === cityKey && Number(v.dayIdx) === dayIdx) {
+            delete p15.deletedStops[k];
+          }
+        });
+        saveP15(false);
+        forceBaseItineraryRerender();
+        document.getElementById('p15-modal')?.classList.add('hidden');
+        toast15('↺ 已還原今日所有預設行程');
+        return;
+      }
+
+      if (t.closest('#day-strip .day-pill, #btn-sunny, #btn-rainy')) {
+        setTimeout(applyAllNow, 30);
+      }
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') pullPack15(false);
+    });
+  }
+
+  function bootPack15() {
+    loadP15();
+    injectModal();
+    bindEvents();
+
+    const tList = document.getElementById('timeline-list');
+    if (tList) {
+      obsTimeline = new MutationObserver(scheduleApply);
+      obsTimeline.observe(tList, { childList: true });
+    }
+
+    const strip = document.getElementById('day-strip');
+    if (strip) {
+      obsStrip = new MutationObserver(scheduleApply);
+      obsStrip.observe(strip, { childList: true });
+    }
+
+    const heroTag = document.getElementById('hero-day-tag');
+    if (heroTag) {
+      obsHero = new MutationObserver(() => applyHeroAndStripEdits());
+      obsHero.observe(heroTag, { childList: true, characterData: true, subtree: true });
+    }
+
+    const hdrTitle = document.getElementById('hdr-title');
+    if (hdrTitle) {
+      obsHdr = new MutationObserver(scheduleApply);
+      obsHdr.observe(hdrTitle, { childList: true, characterData: true, subtree: true });
+    }
+
+    applyAllNow();
+    setTimeout(applyAllNow, 650);
+
+    pullPack15(true);
+    setInterval(() => {
+      if (document.visibilityState !== 'hidden') pullPack15(false);
+    }, 4500);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(bootPack15, 480));
+  else setTimeout(bootPack15, 480);
+})();
+</script>
+<!-- ===== END UPGRADE PACK v15 ===== -->
 </body>
 </html>
