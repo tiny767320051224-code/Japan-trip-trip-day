@@ -10952,5 +10952,619 @@
 })();
 </script>
 <!-- ===== END UPGRADE PACK v7 ===== -->
+  <!-- ===== UPGRADE PACK v8: 購物攻略自由增刪 + 系統預設餐廳刪除與還原 (自動同步 Firebase) ===== -->
+<style>
+  .p8-head-btns {
+    display: flex; align-items: center; gap: 5px; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end;
+  }
+  .p8-guide-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    margin-top: 6px; padding-top: 7px; border-top: 1px dashed var(--slate-200, #e2e8f0);
+  }
+  .p8-mini-btn {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 4px 9px; border-radius: 9px; font-size: 11px; font-weight: 800;
+    background: var(--slate-100, #f1f5f9); color: var(--slate-700, #334155);
+    border: 1px solid var(--slate-200, #e2e8f0); text-decoration: none;
+  }
+  .p8-mini-btn.nav { background: #eff6ff; color: #2563eb; border-color: #bfdbfe; }
+  .p8-mini-btn.del { background: #fef2f2; color: #dc2626; border-color: #fecaca; }
+  .p8-mini-btn:active { transform: scale(0.95); }
+
+  .p8-restore-pill {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 5px 9px; border-radius: 999px; font-size: 11px; font-weight: 800;
+    background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1;
+  }
+  .p8-tag-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .p8-tag-chip {
+    padding: 5px 9px; border-radius: 999px; font-size: 11px; font-weight: 800;
+    background: #f8fafc; color: #475569; border: 1px solid #cbd5e1;
+  }
+  .p8-tag-chip.active { background: #0f172a; color: #ffffff; border-color: #0f172a; }
+  .p8-restore-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 9px 10px;
+  }
+</style>
+
+<script>
+(function () {
+  'use strict';
+
+  const P8_KEY = 'jttd_pack8_custom_del_v1';
+  const LIVE_CFG_KEY = 'jttd_live_sync_cfg_v1';
+  const CLIENT_ID_KEY = 'jttd_live_client_id_v1';
+  const BASE_STATE_KEY = 'japan_trip_trip_day_v1';
+
+  const TAG_PRESETS = ['🛍️ 必逛掃貨', '🧸 公仔周邊', '💵 只收現金！', '💊 藥妝免稅', '🏪 超市零食', '🎁 手信專賣'];
+
+  function defaultP8() {
+    return {
+      updatedAt: 0,
+      deletedFoods: {},   // { fid: { name, cityKey } }
+      deletedGuides: {},  // { "cityKey::title": { name, cityKey } }
+      customGuides: []    // [{ id, cityKey, name, tag, addr, desc }]
+    };
+  }
+
+  let p8 = defaultP8();
+  let guideDraft = { name: '', tag: '🛍️ 必逛掃貨', addr: '', desc: '' };
+  let modalMode = 'addGuide'; // 'addGuide' | 'restoreFood' | 'restoreGuide'
+
+  let guideObs = null;
+  let foodObs = null;
+  let syncClientId = '';
+  let syncLastRoom = '';
+  let syncPushT = null;
+  let syncPushing = false;
+  let syncPulling = false;
+
+  function esc8(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&').replace(/</g, '<')
+      .replace(/>/g, '>').replace(/"/g, '"');
+  }
+
+  let p8ToastT = null;
+  function toast8(msg, warn) {
+    const el = document.getElementById('toast');
+    if (!el) return;
+    const ico = document.getElementById('toast-ico');
+    const txt = document.getElementById('toast-msg') || document.getElementById('toast-message');
+    if (ico) ico.textContent = warn ? '⚠️' : '✅';
+    if (txt) txt.textContent = msg;
+    el.classList.add('show');
+    el.classList.remove('opacity-0');
+    clearTimeout(p8ToastT);
+    p8ToastT = setTimeout(() => el.classList.remove('show'), 2500);
+  }
+
+  function getClientId() {
+    if (syncClientId) return syncClientId;
+    try { syncClientId = localStorage.getItem(CLIENT_ID_KEY) || ('p8_' + Date.now().toString(36)); }
+    catch (e) { syncClientId = 'p8_' + Math.random().toString(36).slice(2, 8); }
+    return syncClientId;
+  }
+
+  function getCityKey() {
+    return (document.getElementById('hdr-title')?.textContent || 'default').trim();
+  }
+
+  function getCityHint() {
+    try {
+      const b = JSON.parse(localStorage.getItem(BASE_STATE_KEY) || '{}');
+      if (b.cityId === 'tokyo') return '東京';
+      if (b.cityId === 'kansai') return '大阪';
+      if (b.cityId === 'hokkaido') return '札幌';
+      if (b.cityId === 'custom' && b.customCity?.title) return b.customCity.title.split(' ')[0];
+    } catch (e) {}
+    return '福岡';
+  }
+
+  function loadP8() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(P8_KEY) || 'null');
+      if (raw && typeof raw === 'object') {
+        p8.updatedAt = Number(raw.updatedAt) || 0;
+        p8.deletedFoods = (raw.deletedFoods && typeof raw.deletedFoods === 'object') ? raw.deletedFoods : {};
+        p8.deletedGuides = (raw.deletedGuides && typeof raw.deletedGuides === 'object') ? raw.deletedGuides : {};
+        p8.customGuides = Array.isArray(raw.customGuides) ? raw.customGuides : [];
+      }
+    } catch (e) { p8 = defaultP8(); }
+  }
+
+  function saveP8(fromRemote) {
+    if (!fromRemote) p8.updatedAt = Date.now();
+    try { localStorage.setItem(P8_KEY, JSON.stringify(p8)); } catch (e) {}
+    enhanceShoppingGuides();
+    enhanceFoodDelete();
+    updateRestoreButtons();
+    if (!fromRemote) schedulePush8();
+  }
+
+  // ==================== Firebase 自動同步 (/rooms/<room>__pack8.json) ====================
+  function readLiveCfg() {
+    try {
+      const c = JSON.parse(localStorage.getItem(LIVE_CFG_KEY) || '{}');
+      if (c && c.enabled && c.url && c.room) return c;
+    } catch (e) {}
+    return null;
+  }
+
+  function getPack8Endpoint(cfg, sub) {
+    const base = cfg.url.replace(/\/+$/, '') + '/rooms/' + encodeURIComponent(cfg.room + '__pack8');
+    return sub ? (base + '/' + sub + '.json') : (base + '.json');
+  }
+
+  async function pushPack8() {
+    const cfg = readLiveCfg();
+    if (!cfg || syncPushing) return;
+    syncPushing = true;
+    try {
+      const bodyStr = JSON.stringify({
+        updatedAt: p8.updatedAt || Date.now(),
+        clientId: getClientId(),
+        deletedFoods: p8.deletedFoods,
+        deletedGuides: p8.deletedGuides,
+        customGuides: p8.customGuides
+      });
+      const opts = { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: bodyStr, cache: 'no-store' };
+      if (new Blob([bodyStr]).size < 55000) opts.keepalive = true;
+      await fetch(getPack8Endpoint(cfg) + '?_t=' + Date.now(), opts);
+    } catch (e) {
+    } finally { syncPushing = false; }
+  }
+
+  function schedulePush8() {
+    if (!readLiveCfg()) return;
+    clearTimeout(syncPushT);
+    syncPushT = setTimeout(pushPack8, 160);
+  }
+
+  async function pullPack8(forceFull) {
+    const cfg = readLiveCfg();
+    if (!cfg || syncPulling || syncPushing) return;
+    const rk = cfg.url + '|' + cfg.room;
+    const changed = rk !== syncLastRoom;
+    syncLastRoom = rk;
+
+    syncPulling = true;
+    try {
+      if (!forceFull && !changed) {
+        const tr = await fetch(getPack8Endpoint(cfg, 'updatedAt') + '?_t=' + Date.now(), { cache: 'no-store' });
+        if (!tr.ok) return;
+        const rts = await tr.json();
+        if (typeof rts !== 'number' || rts <= p8.updatedAt) return;
+      }
+      const res = await fetch(getPack8Endpoint(cfg) + '?_t=' + Date.now(), { cache: 'no-store' });
+      if (!res.ok) return;
+      const remote = await res.json();
+      if (remote && remote.updatedAt) {
+        if (remote.clientId === getClientId() && !changed) return;
+        if (remote.updatedAt > p8.updatedAt || changed) {
+          p8.deletedFoods = (remote.deletedFoods && typeof remote.deletedFoods === 'object') ? remote.deletedFoods : {};
+          p8.deletedGuides = (remote.deletedGuides && typeof remote.deletedGuides === 'object') ? remote.deletedGuides : {};
+          p8.customGuides = Array.isArray(remote.customGuides) ? remote.customGuides : [];
+          p8.updatedAt = Number(remote.updatedAt) || Date.now();
+          saveP8(true);
+          if (!document.getElementById('p8-modal')?.classList.contains('hidden')) renderP8Modal();
+        }
+      } else if (p8.updatedAt > 0) {
+        pushPack8();
+      }
+    } catch (e) {
+    } finally { syncPulling = false; }
+  }
+
+  // ==================== 1. 購物與動漫聖地攻略：增刪與還原 ====================
+  function makeGuideKey(cityKey, title) {
+    return cityKey + '::' + String(title || '').trim();
+  }
+
+  function enhanceShoppingGuides() {
+    const listEl = document.getElementById('shopping-guide-list');
+    if (!listEl) return;
+
+    const cardHeader = listEl.closest('.card')?.querySelector('.card-header');
+    if (cardHeader && !document.getElementById('p8-guide-head-btns')) {
+      const wrap = document.createElement('div');
+      wrap.id = 'p8-guide-head-btns';
+      wrap.className = 'p8-head-btns';
+      wrap.innerHTML =
+        '<button type="button" class="btn btn-primary btn-sm" id="p8-btn-add-guide">＋ 新增地點</button>' +
+        '<button type="button" class="p8-restore-pill hidden" id="p8-btn-restore-guides">↺ 已刪 (0)</button>';
+      cardHeader.appendChild(wrap);
+    }
+
+    if (guideObs) guideObs.disconnect();
+    try {
+      const cityKey = getCityKey();
+      const cityHint = getCityHint();
+
+      // 先清除舊自訂卡再重新渲染
+      listEl.querySelectorAll('.p8-custom-guide').forEach(el => el.remove());
+
+      // 處理系統預設攻略卡
+      Array.from(listEl.querySelectorAll(':scope > .info-box')).forEach(box => {
+        const title = (box.querySelector('.info-box-title')?.textContent || '').trim();
+        if (!title) return;
+        const gKey = makeGuideKey(cityKey, title);
+
+        if (p8.deletedGuides[gKey]) {
+          box.classList.add('hidden');
+          box.setAttribute('data-p8-gdel', '1');
+          return;
+        } else {
+          if (box.getAttribute('data-p8-gdel') === '1') {
+            box.classList.remove('hidden');
+            box.removeAttribute('data-p8-gdel');
+          }
+        }
+
+        if (!box.querySelector('.p8-guide-bar')) {
+          const cleanQ = title.replace(/^[\u{1F300}-\u{1FAFF}\u2600-\u27BF\s]+/gu, '').trim();
+          const mapUrl = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(cleanQ + ' ' + cityHint);
+          const bar = document.createElement('div');
+          bar.className = 'p8-guide-bar';
+          bar.setAttribute('data-stop-prop', '1');
+          bar.innerHTML =
+            '<a class="p8-mini-btn nav" href="' + mapUrl + '" target="_blank" rel="noopener">📍 Google 地圖</a>' +
+            '<button type="button" class="p8-mini-btn del" data-p8-del-builtin-guide="' + esc8(gKey) + '" data-p8-gname="' + esc8(title) + '">🗑 刪除</button>';
+          box.appendChild(bar);
+        }
+      });
+
+      // 插入使用者自訂嘅購物／動漫攻略卡（放最頂方便即睇）
+      const matchingCustom = p8.customGuides.filter(g => !g.cityKey || g.cityKey === cityKey);
+      matchingCustom.slice().reverse().forEach(item => {
+        const isCash = (item.tag || '').includes('現金');
+        const mapUrl = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent((item.name || '') + ' ' + (item.addr || cityHint));
+        const div = document.createElement('div');
+        div.className = 'info-box p8-custom-guide';
+        div.style.borderLeft = '4px solid #4f46e5';
+        div.innerHTML =
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
+            '<div class="info-box-title">' + esc8(item.name) + '</div>' +
+            (item.tag ? '<span class="badge ' + (isCash ? 'badge-solid-red' : 'badge-indigo') + '">' + esc8(item.tag) + '</span>' : '') +
+          '</div>' +
+          (item.addr ? '<div style="font-size:11px;font-weight:700;color:#475569;">📍 ' + esc8(item.addr) + '</div>' : '') +
+          (item.desc ? '<p class="info-box-text">' + esc8(item.desc) + '</p>' : '') +
+          '<div class="p8-guide-bar" data-stop-prop="1">' +
+            '<a class="p8-mini-btn nav" href="' + mapUrl + '" target="_blank" rel="noopener">📍 Google 地圖</a>' +
+            '<button type="button" class="p8-mini-btn del" data-p8-del-custom-guide="' + esc8(item.id) + '">🗑 刪除</button>' +
+          '</div>';
+        listEl.insertBefore(div, listEl.firstChild);
+      });
+    } finally {
+      if (guideObs) guideObs.observe(listEl, { childList: true });
+    }
+    updateRestoreButtons();
+  }
+
+  // ==================== 2. 美食雷達地圖：系統預設餐廳可刪除與還原 ====================
+  function enhanceFoodDelete() {
+    const listEl = document.getElementById('food-list') || document.getElementById('food-list-container');
+    if (!listEl) return;
+
+    // 喺美食操作列放一個「已刪還原」細掣（冇刪過嗰陣自動隱藏）
+    const actionWrap = document.querySelector('#sp3-food-ctrl .sp3-action-row > div:last-child') ||
+                       document.querySelector('#tab-food .sort-row');
+    if (actionWrap && !document.getElementById('p8-btn-restore-foods')) {
+      const rBtn = document.createElement('button');
+      rBtn.id = 'p8-btn-restore-foods';
+      rBtn.type = 'button';
+      rBtn.className = 'p8-restore-pill hidden';
+      rBtn.textContent = '↺ 已刪 (0)';
+      actionWrap.appendChild(rBtn);
+    }
+
+    if (foodObs) foodObs.disconnect();
+    try {
+      const cards = Array.from(listEl.querySelectorAll('.food-card'));
+      cards.forEach(card => {
+        const fid = card.getAttribute('data-fly-food');
+        if (!fid) return;
+        const isCustom = card.getAttribute('data-sp3-custom') === '1' || !!card.querySelector('[data-sp3-del-food]');
+        if (isCustom) return;
+
+        // 如果已經刪除，直接由列表移除（sp3 會自動重計分類與間數，擲骰仔亦唔會抽中）
+        if (p8.deletedFoods[fid]) {
+          card.remove();
+          return;
+        }
+
+        // 幫系統預設餐廳補上「🗑 刪除」掣
+        let bar = card.querySelector('.sp3-card-bar');
+        if (!bar) {
+          bar = document.createElement('div');
+          bar.className = 'sp3-card-bar';
+          bar.setAttribute('data-stop-prop', '1');
+          card.appendChild(bar);
+        }
+        if (!bar.querySelector('.p8-del-food-btn')) {
+          const name = (card.querySelector('.food-name')?.textContent || '').trim();
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'sp3-mini-btn del p8-del-food-btn';
+          btn.setAttribute('data-stop-prop', '1');
+          btn.setAttribute('data-p8-del-builtin-food', fid);
+          btn.setAttribute('data-p8-fname', name);
+          btn.textContent = '🗑 刪除';
+          bar.appendChild(btn);
+        }
+      });
+    } finally {
+      if (foodObs) foodObs.observe(listEl, { childList: true, subtree: true });
+    }
+    updateRestoreButtons();
+  }
+
+  function triggerBaseFoodRerender() {
+    // 借用原版搜尋框 input 事件，無痛觸發原版 renderFoodList() 重新擺返預設餐廳出嚟
+    const inp = document.getElementById('food-search-input');
+    if (inp) inp.dispatchEvent(new Event('input', { bubbles: true }));
+    else window.location.reload();
+  }
+
+  function updateRestoreButtons() {
+    const cityKey = getCityKey();
+    const delGuideCnt = Object.keys(p8.deletedGuides).filter(k => k.startsWith(cityKey + '::')).length;
+    const gBtn = document.getElementById('p8-btn-restore-guides');
+    if (gBtn) {
+      gBtn.classList.toggle('hidden', delGuideCnt === 0);
+      gBtn.textContent = '↺ 已刪 (' + delGuideCnt + ')';
+    }
+
+    const delFoodCnt = Object.keys(p8.deletedFoods).length;
+    const fBtn = document.getElementById('p8-btn-restore-foods');
+    if (fBtn) {
+      fBtn.classList.toggle('hidden', delFoodCnt === 0);
+      fBtn.textContent = '↺ 已刪 (' + delFoodCnt + ')';
+    }
+  }
+
+  // ==================== 3. 彈窗：新增購物攻略 / 還原已刪除項目 ====================
+  function renderP8Modal() {
+    const box = document.getElementById('p8-modal-box');
+    if (!box) return;
+
+    if (modalMode === 'addGuide') {
+      box.innerHTML =
+        '<div class="modal-head">' +
+          '<div><h3 class="modal-title">＋ 新增購物／動漫聖地攻略</h3>' +
+          '<div class="card-sub">自訂心水商場、公仔專門店、超市或貼士，自動同步旅伴</div></div>' +
+          '<button type="button" class="modal-close" data-p8-close="1">✕</button>' +
+        '</div>' +
+        '<div style="display:flex;flex-direction:column;gap:9px;">' +
+          '<div><label class="memo-label">1. 地點／店舖名稱 *</label>' +
+          '<input id="p8-g-name" class="field-input" type="text" value="' + esc8(guideDraft.name) + '" placeholder="例：天神 PARCO 8F 角色專門店、Donki 中洲店"></div>' +
+          '<div><label class="memo-label">2. 標籤（可點選或自己打）</label>' +
+          '<div class="p8-tag-chips" style="margin-bottom:6px;">' +
+            TAG_PRESETS.map(tg => '<button type="button" class="p8-tag-chip ' + (guideDraft.tag === tg ? 'active' : '') + '" data-p8-pick-tag="' + esc8(tg) + '">' + esc8(tg) + '</button>').join('') +
+          '</div>' +
+          '<input id="p8-g-tag" class="field-input" type="text" value="' + esc8(guideDraft.tag) + '" placeholder="自訂標籤"></div>' +
+          '<div><label class="memo-label">3. 地址／樓層提示（選填・用於 Google 地圖導航）</label>' +
+          '<input id="p8-g-addr" class="field-input" type="text" value="' + esc8(guideDraft.addr) + '" placeholder="例：天神站直結 PARCO 本館 8F"></div>' +
+          '<div><label class="memo-label">4. 攻略備註／必買清單（選填）</label>' +
+          '<textarea id="p8-g-desc" class="field-textarea" rows="3" placeholder="例：營業時間、退稅位置、必買公仔或限定周邊...">' + esc8(guideDraft.desc) + '</textarea></div>' +
+          '<button type="button" class="btn btn-primary btn-full" id="p8-btn-save-guide">✅ 加入購物與動漫攻略</button>' +
+        '</div>';
+      return;
+    }
+
+    if (modalMode === 'restoreGuide') {
+      const cityKey = getCityKey();
+      const entries = Object.entries(p8.deletedGuides).filter(([k]) => k.startsWith(cityKey + '::'));
+      box.innerHTML =
+        '<div class="modal-head">' +
+          '<div><h3 class="modal-title">↺ 還原已刪除嘅購物攻略</h3><div class="card-sub">可單獨恢復任何一張系統原本嘅攻略卡</div></div>' +
+          '<button type="button" class="modal-close" data-p8-close="1">✕</button>' +
+        '</div>' +
+        (entries.length
+          ? '<div style="display:flex;flex-direction:column;gap:7px;">' +
+              entries.map(([k, v]) =>
+                '<div class="p8-restore-row">' +
+                  '<div style="font-size:12px;font-weight:800;color:#0f172a;min-width:0;flex:1;">' + esc8(v.name || k) + '</div>' +
+                  '<button type="button" class="btn btn-outline btn-sm" data-p8-res-guide="' + esc8(k) + '">↺ 還原</button>' +
+                '</div>'
+              ).join('') +
+            '</div>' +
+            '<button type="button" class="btn btn-navy btn-full btn-sm" id="p8-res-all-guides">全部還原</button>'
+          : '<div style="text-align:center;font-size:12px;color:#64748b;padding:16px;">目前冇已刪除嘅購物攻略</div>');
+      return;
+    }
+
+    // restoreFood
+    const fEntries = Object.entries(p8.deletedFoods);
+    box.innerHTML =
+      '<div class="modal-head">' +
+        '<div><h3 class="modal-title">↺ 還原已刪除嘅系統餐廳</h3><div class="card-sub">隨時恢復任何一間之前刪走咗嘅預設餐廳</div></div>' +
+        '<button type="button" class="modal-close" data-p8-close="1">✕</button>' +
+      '</div>' +
+      (fEntries.length
+        ? '<div style="display:flex;flex-direction:column;gap:7px;max-height:52vh;overflow-y:auto;">' +
+            fEntries.map(([fid, info]) =>
+              '<div class="p8-restore-row">' +
+                '<div style="font-size:12px;font-weight:800;color:#0f172a;min-width:0;flex:1;">🍽️ ' + esc8(info.name || fid) + '</div>' +
+                '<button type="button" class="btn btn-outline btn-sm" data-p8-res-food="' + esc8(fid) + '">↺ 還原</button>' +
+              '</div>'
+            ).join('') +
+          '</div>' +
+          '<button type="button" class="btn btn-navy btn-full btn-sm" id="p8-res-all-foods">全部還原 (' + fEntries.length + ' 間)</button>'
+        : '<div style="text-align:center;font-size:12px;color:#64748b;padding:16px;">目前冇已刪除嘅預設餐廳</div>');
+  }
+
+  function injectModal() {
+    const host = document.querySelector('.app-shell') || document.body;
+    if (!document.getElementById('p8-modal')) {
+      const m = document.createElement('div');
+      m.id = 'p8-modal';
+      m.className = 'modal-backdrop hidden';
+      m.style.zIndex = '116';
+      m.innerHTML = '<div id="p8-modal-box" class="modal-box no-scrollbar"></div>';
+      host.appendChild(m);
+    }
+  }
+
+  // ==================== 4. 事件綁定 ====================
+  function bindEvents() {
+    document.addEventListener('click', (e) => {
+      const t = e.target;
+
+      if (t.closest('[data-p8-close]') || t.id === 'p8-modal') {
+        document.getElementById('p8-modal')?.classList.add('hidden');
+        return;
+      }
+
+      // 購物攻略：新增 / 刪除 / 還原
+      if (t.closest('#p8-btn-add-guide')) {
+        guideDraft = { name: '', tag: '🛍️ 必逛掃貨', addr: '', desc: '' };
+        modalMode = 'addGuide';
+        renderP8Modal();
+        document.getElementById('p8-modal')?.classList.remove('hidden');
+        return;
+      }
+      const pTag = t.closest('[data-p8-pick-tag]');
+      if (pTag) {
+        guideDraft.tag = pTag.getAttribute('data-p8-pick-tag');
+        renderP8Modal();
+        return;
+      }
+      if (t.closest('#p8-btn-save-guide')) {
+        const name = (document.getElementById('p8-g-name')?.value || '').trim();
+        if (!name) { toast8('請輸入地點或店舖名稱', true); return; }
+        p8.customGuides.unshift({
+          id: 'cg_' + Date.now(),
+          cityKey: getCityKey(),
+          name,
+          tag: (document.getElementById('p8-g-tag')?.value || '').trim(),
+          addr: (document.getElementById('p8-g-addr')?.value || '').trim(),
+          desc: (document.getElementById('p8-g-desc')?.value || '').trim()
+        });
+        saveP8(false);
+        document.getElementById('p8-modal')?.classList.add('hidden');
+        toast8('✅ 已加入「' + name + '」到購物攻略！');
+        return;
+      }
+      const delBG = t.closest('[data-p8-del-builtin-guide]');
+      if (delBG) {
+        e.stopPropagation();
+        const key = delBG.getAttribute('data-p8-del-builtin-guide');
+        const name = delBG.getAttribute('data-p8-gname') || '';
+        p8.deletedGuides[key] = { name, cityKey: getCityKey() };
+        saveP8(false);
+        toast8('🗑 已刪除「' + name + '」（可按「↺ 已刪」還原）');
+        return;
+      }
+      const delCG = t.closest('[data-p8-del-custom-guide]');
+      if (delCG) {
+        e.stopPropagation();
+        const id = delCG.getAttribute('data-p8-del-custom-guide');
+        p8.customGuides = p8.customGuides.filter(g => g.id !== id);
+        saveP8(false);
+        toast8('🗑 已刪除該自訂購物攻略');
+        return;
+      }
+      if (t.closest('#p8-btn-restore-guides')) {
+        modalMode = 'restoreGuide';
+        renderP8Modal();
+        document.getElementById('p8-modal')?.classList.remove('hidden');
+        return;
+      }
+      const resG = t.closest('[data-p8-res-guide]');
+      if (resG) {
+        delete p8.deletedGuides[resG.getAttribute('data-p8-res-guide')];
+        saveP8(false);
+        renderP8Modal();
+        toast8('↺ 已還原該購物攻略');
+        return;
+      }
+      if (t.closest('#p8-res-all-guides')) {
+        const prefix = getCityKey() + '::';
+        Object.keys(p8.deletedGuides).forEach(k => { if (k.startsWith(prefix)) delete p8.deletedGuides[k]; });
+        saveP8(false);
+        document.getElementById('p8-modal')?.classList.add('hidden');
+        toast8('↺ 已全部還原購物攻略');
+        return;
+      }
+
+      // 美食預設餐廳：刪除 / 還原
+      const delBF = t.closest('[data-p8-del-builtin-food]');
+      if (delBF) {
+        e.stopPropagation();
+        const fid = delBF.getAttribute('data-p8-del-builtin-food');
+        const name = delBF.getAttribute('data-p8-fname') || '餐廳';
+        p8.deletedFoods[fid] = { name, cityKey: getCityKey() };
+        saveP8(false);
+        toast8('🗑 已刪除「' + name + '」（可按「↺ 已刪」還原）');
+        return;
+      }
+      if (t.closest('#p8-btn-restore-foods')) {
+        modalMode = 'restoreFood';
+        renderP8Modal();
+        document.getElementById('p8-modal')?.classList.remove('hidden');
+        return;
+      }
+      const resF = t.closest('[data-p8-res-food]');
+      if (resF) {
+        delete p8.deletedFoods[resF.getAttribute('data-p8-res-food')];
+        saveP8(false);
+        triggerBaseFoodRerender();
+        renderP8Modal();
+        toast8('↺ 已還原該餐廳到清單');
+        return;
+      }
+      if (t.closest('#p8-res-all-foods')) {
+        p8.deletedFoods = {};
+        saveP8(false);
+        triggerBaseFoodRerender();
+        document.getElementById('p8-modal')?.classList.add('hidden');
+        toast8('↺ 已全部還原預設餐廳');
+        return;
+      }
+    });
+
+    document.addEventListener('input', (e) => {
+      const t = e.target;
+      if (t.id === 'p8-g-name') guideDraft.name = t.value;
+      if (t.id === 'p8-g-tag') guideDraft.tag = t.value;
+      if (t.id === 'p8-g-addr') guideDraft.addr = t.value;
+      if (t.id === 'p8-g-desc') guideDraft.desc = t.value;
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') pullPack8(false);
+    });
+  }
+
+  function bootPack8() {
+    loadP8();
+    injectModal();
+    bindEvents();
+
+    const gList = document.getElementById('shopping-guide-list');
+    if (gList) {
+      guideObs = new MutationObserver(() => enhanceShoppingGuides());
+      enhanceShoppingGuides();
+    }
+
+    const fList = document.getElementById('food-list') || document.getElementById('food-list-container');
+    if (fList) {
+      foodObs = new MutationObserver(() => enhanceFoodDelete());
+      enhanceFoodDelete();
+    }
+
+    pullPack8(true);
+    setInterval(() => {
+      if (document.visibilityState !== 'hidden') pullPack8(false);
+    }, 4500);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(bootPack8, 340));
+  else setTimeout(bootPack8, 340);
+})();
+</script>
+<!-- ===== END UPGRADE PACK v8 ===== -->
 </body>
 </html>
