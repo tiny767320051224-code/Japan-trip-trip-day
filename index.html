@@ -13808,5 +13808,450 @@
 })();
 </script>
 <!-- ===== END UPGRADE PACK v12 ===== -->
+  <!-- ===== UPGRADE PACK v13: 自訂出發日期與真實日曆顯示 (D1 自動對應 1/3 週日、倒數天數、自動同步 Firebase) ===== -->
+<style>
+  .p13-date-wrap {
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .p13-date-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: #ffffff; border: 1px solid #cbd5e1; border-radius: 13px;
+    padding: 8px 11px; width: 100%; text-align: left;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+    transition: transform 0.12s ease;
+  }
+  .p13-date-bar:active { transform: scale(0.985); }
+  .p13-bar-left { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; flex-wrap: wrap; }
+  .p13-range-txt { font-size: 12px; font-weight: 900; color: #0f172a; }
+  .p13-cd-badge {
+    font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 999px;
+    background: #eef2ff; color: #4338ca; border: 1px solid #c7d2fe; white-space: nowrap;
+  }
+  .p13-cd-badge.live { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+  .p13-edit-pill {
+    flex-shrink: 0; font-size: 10px; font-weight: 900; padding: 4px 8px;
+    border-radius: 999px; background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1;
+  }
+  .p13-picker-box {
+    background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 14px;
+    padding: 11px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .p13-picker-row { display: flex; gap: 6px; align-items: center; }
+  .p13-date-input {
+    flex: 1; padding: 8px 10px; border-radius: 10px;
+    border: 1.5px solid #818cf8; background: #ffffff;
+    font-size: 13px; font-weight: 800; color: #0f172a; min-width: 0;
+  }
+  .p13-pill-date {
+    font-size: 10px; font-weight: 800; margin-top: 2px; line-height: 1.15;
+    color: #4f46e5; white-space: nowrap;
+  }
+  .day-pill.active .p13-pill-date { color: #93c5fd; }
+  .p13-pill-date.wknd { color: #dc2626; }
+  .day-pill.active .p13-pill-date.wknd { color: #fca5a5; }
+</style>
+
+<script>
+(function () {
+  'use strict';
+
+  const P13_KEY = 'jttd_pack13_dates_v1';
+  const LIVE_CFG_KEY = 'jttd_live_sync_cfg_v1';
+  const CLIENT_ID_KEY = 'jttd_live_client_id_v1';
+  const WK_NAMES = ['日', '一', '二', '三', '四', '五', '六'];
+
+  let p13 = { updatedAt: 0, datesByCity: {} };
+  let pickerOpen = false;
+  let obsStrip = null;
+  let obsHero = null;
+  let obsTitle = null;
+  let syncClientId = '';
+  let syncLastRoom = '';
+  let syncPushT = null;
+  let syncPushing = false;
+  let syncPulling = false;
+
+  function esc13(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&').replace(/</g, '<')
+      .replace(/>/g, '>').replace(/"/g, '"');
+  }
+
+  let t13 = null;
+  function toast13(msg, warn) {
+    const el = document.getElementById('toast');
+    if (!el) return;
+    const ico = document.getElementById('toast-ico');
+    const txt = document.getElementById('toast-msg') || document.getElementById('toast-message');
+    if (ico) ico.textContent = warn ? '⚠️' : '✅';
+    if (txt) txt.textContent = msg;
+    el.classList.add('show');
+    el.classList.remove('opacity-0');
+    clearTimeout(t13);
+    t13 = setTimeout(() => el.classList.remove('show'), 2500);
+  }
+
+  function getClientId() {
+    if (syncClientId) return syncClientId;
+    try { syncClientId = localStorage.getItem(CLIENT_ID_KEY) || ('p13_' + Date.now().toString(36)); }
+    catch (e) { syncClientId = 'p13_' + Math.random().toString(36).slice(2, 8); }
+    return syncClientId;
+  }
+
+  function getCityKey() {
+    return (document.getElementById('hdr-title')?.textContent || 'default').trim();
+  }
+
+  function parseYMD(str) {
+    const m = String(str || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return null;
+    return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  }
+
+  function addDays(baseDate, offset) {
+    return new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate() + offset);
+  }
+
+  function fmtShortDate(d) {
+    return (d.getMonth() + 1) + '/' + d.getDate() + ' (' + WK_NAMES[d.getDay()] + ')';
+  }
+
+  function fmtPillDate(d) {
+    return (d.getMonth() + 1) + '/' + d.getDate() + ' 週' + WK_NAMES[d.getDay()];
+  }
+
+  function loadP13() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(P13_KEY) || 'null');
+      if (raw && typeof raw === 'object') {
+        p13.updatedAt = Number(raw.updatedAt) || 0;
+        p13.datesByCity = (raw.datesByCity && typeof raw.datesByCity === 'object') ? raw.datesByCity : {};
+      }
+    } catch (e) {
+      p13 = { updatedAt: 0, datesByCity: {} };
+    }
+  }
+
+  function saveP13(fromRemote) {
+    if (!fromRemote) p13.updatedAt = Date.now();
+    try { localStorage.setItem(P13_KEY, JSON.stringify(p13)); } catch (e) {}
+    applyDatesToUI();
+    if (!fromRemote) schedulePush13();
+  }
+
+  // ==================== Firebase 自動同步 (/rooms/<room>__pack13.json) ====================
+  function readLiveCfg() {
+    try {
+      const c = JSON.parse(localStorage.getItem(LIVE_CFG_KEY) || '{}');
+      if (c && c.enabled && c.url && c.room) return c;
+    } catch (e) {}
+    return null;
+  }
+
+  function getPack13Endpoint(cfg, sub) {
+    const base = cfg.url.replace(/\/+$/, '') + '/rooms/' + encodeURIComponent(cfg.room + '__pack13');
+    return sub ? (base + '/' + sub + '.json') : (base + '.json');
+  }
+
+  async function pushPack13() {
+    const cfg = readLiveCfg();
+    if (!cfg || syncPushing) return;
+    syncPushing = true;
+    try {
+      const bodyStr = JSON.stringify({
+        updatedAt: p13.updatedAt || Date.now(),
+        clientId: getClientId(),
+        datesByCity: p13.datesByCity
+      });
+      const opts = { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: bodyStr, cache: 'no-store' };
+      if (new Blob([bodyStr]).size < 55000) opts.keepalive = true;
+      await fetch(getPack13Endpoint(cfg) + '?_t=' + Date.now(), opts);
+    } catch (e) {
+    } finally { syncPushing = false; }
+  }
+
+  function schedulePush13() {
+    if (!readLiveCfg()) return;
+    clearTimeout(syncPushT);
+    syncPushT = setTimeout(pushPack13, 160);
+  }
+
+  async function pullPack13(forceFull) {
+    const cfg = readLiveCfg();
+    if (!cfg || syncPulling || syncPushing) return;
+    const rk = cfg.url + '|' + cfg.room;
+    const changed = rk !== syncLastRoom;
+    syncLastRoom = rk;
+
+    syncPulling = true;
+    try {
+      if (!forceFull && !changed) {
+        const tr = await fetch(getPack13Endpoint(cfg, 'updatedAt') + '?_t=' + Date.now(), { cache: 'no-store' });
+        if (!tr.ok) return;
+        const rts = await tr.json();
+        if (typeof rts !== 'number' || rts <= p13.updatedAt) return;
+      }
+      const res = await fetch(getPack13Endpoint(cfg) + '?_t=' + Date.now(), { cache: 'no-store' });
+      if (!res.ok) return;
+      const remote = await res.json();
+      if (remote && remote.updatedAt) {
+        if (remote.clientId === getClientId() && !changed) return;
+        if (remote.updatedAt > p13.updatedAt || changed) {
+          p13.datesByCity = (remote.datesByCity && typeof remote.datesByCity === 'object') ? remote.datesByCity : {};
+          p13.updatedAt = Number(remote.updatedAt) || Date.now();
+          saveP13(true);
+        }
+      } else if (p13.updatedAt > 0) {
+        pushPack13();
+      }
+    } catch (e) {
+    } finally { syncPulling = false; }
+  }
+
+  // ==================== UI 渲染：出發日期條 + Day 膠囊 + Hero 標籤 + 對調彈窗 ====================
+  function getActiveStartDate() {
+    const str = p13.datesByCity[getCityKey()] || '';
+    return parseYMD(str);
+  }
+
+  function getTotalDayCount() {
+    const pills = document.querySelectorAll('#day-strip .day-pill');
+    return pills.length || 8;
+  }
+
+  function renderDateBar() {
+    const wrap = document.getElementById('p13-date-wrap');
+    if (!wrap) return;
+
+    const startStr = p13.datesByCity[getCityKey()] || '';
+    const startDate = parseYMD(startStr);
+    const totalDays = getTotalDayCount();
+
+    let rangeTxt = '設定出發日期（自動顯示每日幾月幾號）';
+    let cdHtml = '';
+
+    if (startDate) {
+      const endDate = addDays(startDate, Math.max(0, totalDays - 1));
+      rangeTxt = startDate.getFullYear() + '/' + fmtShortDate(startDate) + ' – ' + fmtShortDate(endDate);
+
+      const now = new Date();
+      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const diffStart = Math.round((startDate - today) / 86400000);
+      const diffEnd = Math.round((endDate - today) / 86400000);
+
+      if (diffStart > 0) {
+        cdHtml = '<span class="p13-cd-badge">⏳ 仲有 ' + diffStart + ' 日</span>';
+      } else if (diffStart <= 0 && diffEnd >= 0) {
+        cdHtml = '<span class="p13-cd-badge live">🎉 旅程 Day ' + (Math.abs(diffStart) + 1) + '</span>';
+      } else {
+        cdHtml = '<span class="p13-cd-badge">✅ 旅程回憶</span>';
+      }
+    }
+
+    const pickerVal = startStr || '2027-01-03';
+    const pickerHtml = pickerOpen
+      ? '<div class="p13-picker-box">' +
+          '<div style="font-size:11px;font-weight:900;color:#3730a3;">📅 揀選 Day 1 出發日期（其餘日數會自動順延計算）：</div>' +
+          '<div class="p13-picker-row">' +
+            '<input id="p13-date-input" class="p13-date-input" type="date" value="' + esc13(pickerVal) + '">' +
+            '<button type="button" class="btn btn-primary btn-sm" id="p13-btn-save" style="flex-shrink:0;">套用</button>' +
+          '</div>' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">' +
+            '<span style="font-size:10px;color:#475569;font-weight:700;">共 ' + totalDays + ' 天行程・更改後會自動同步畀旅伴</span>' +
+            (startStr ? '<button type="button" class="btn btn-danger-soft btn-sm" id="p13-btn-clear" style="padding:3px 8px;font-size:10px;">清除日期</button>' : '') +
+          '</div>' +
+        '</div>'
+      : '';
+
+    wrap.innerHTML =
+      '<button type="button" class="p13-date-bar" id="p13-toggle-picker">' +
+        '<div class="p13-bar-left">' +
+          '<span style="font-size:14px;">📅</span>' +
+          '<span class="p13-range-txt">' + esc13(rangeTxt) + '</span>' +
+          cdHtml +
+        '</div>' +
+        '<span class="p13-edit-pill">' + (pickerOpen ? '收起 ▴' : (startDate ? '改日期' : '設定')) + '</span>' +
+      '</button>' +
+      pickerHtml;
+  }
+
+  function applyDatesToStrip() {
+    const strip = document.getElementById('day-strip');
+    if (!strip) return;
+    if (obsStrip) obsStrip.disconnect();
+    try {
+      const startDate = getActiveStartDate();
+      strip.querySelectorAll('.day-pill').forEach(btn => {
+        const idx = parseInt(btn.getAttribute('data-day-idx'), 10);
+        if (isNaN(idx)) return;
+        let dEl = btn.querySelector('.p13-pill-date');
+        if (!startDate) {
+          if (dEl) dEl.remove();
+          return;
+        }
+        const d = addDays(startDate, idx);
+        const txt = fmtPillDate(d);
+        const isWknd = (d.getDay() === 0 || d.getDay() === 6);
+        if (!dEl) {
+          dEl = document.createElement('div');
+          dEl.className = 'p13-pill-date';
+          btn.appendChild(dEl);
+        }
+        dEl.classList.toggle('wknd', isWknd);
+        if (dEl.textContent !== txt) dEl.textContent = txt;
+      });
+    } finally {
+      if (obsStrip) obsStrip.observe(strip, { childList: true });
+    }
+  }
+
+  function applyDateToHero() {
+    const tagEl = document.getElementById('hero-day-tag');
+    if (!tagEl) return;
+    if (obsHero) obsHero.disconnect();
+    try {
+      const startDate = getActiveStartDate();
+      const raw = (tagEl.textContent || '').trim();
+      const m = raw.match(/^(Day\s*(\d+))(?:\s*·\s*\d{1,2}\/\d{1,2}\s*\([日一二三四五六]\))?(.*)$/i);
+      if (!m) return;
+      const dayIdx = Math.max(0, (parseInt(m[2], 10) || 1) - 1);
+      const nextText = startDate
+        ? (m[1] + ' · ' + fmtShortDate(addDays(startDate, dayIdx)) + m[3])
+        : (m[1] + m[3]);
+      if (tagEl.textContent !== nextText) tagEl.textContent = nextText;
+    } finally {
+      if (obsHero) obsHero.observe(tagEl, { childList: true, characterData: true, subtree: true });
+    }
+  }
+
+  function applyDatesToOtherDayPickers() {
+    const startDate = getActiveStartDate();
+    if (!startDate) return;
+
+    ['swap-day-a', 'swap-day-b'].forEach(selId => {
+      const sel = document.getElementById(selId);
+      if (!sel) return;
+      Array.from(sel.options).forEach(opt => {
+        const idx = parseInt(opt.value, 10);
+        if (isNaN(idx)) return;
+        const base = opt.textContent.replace(/\s*\(\d{1,2}\/\d{1,2}\s*週[日一二三四五六]\)/, '');
+        const dStr = ' (' + fmtPillDate(addDays(startDate, idx)) + ')';
+        const next = base.replace(/^(Day\s*\d+)/, '$1' + dStr);
+        if (opt.textContent !== next) opt.textContent = next;
+      });
+    });
+
+    document.querySelectorAll('.p4-day-opt').forEach(btn => {
+      const idx = parseInt(btn.getAttribute('data-p4-pick-day'), 10);
+      if (isNaN(idx)) return;
+      const d = addDays(startDate, idx);
+      const want = 'Day ' + (idx + 1) + ' (' + (d.getMonth() + 1) + '/' + d.getDate() + ')';
+      if (btn.textContent !== want) btn.textContent = want;
+    });
+  }
+
+  function applyDatesToUI() {
+    renderDateBar();
+    applyDatesToStrip();
+    applyDateToHero();
+    applyDatesToOtherDayPickers();
+  }
+
+  function injectUI() {
+    const itinTab = document.getElementById('tab-itinerary');
+    const strip = document.getElementById('day-strip');
+    if (itinTab && strip && !document.getElementById('p13-date-wrap')) {
+      const wrap = document.createElement('div');
+      wrap.id = 'p13-date-wrap';
+      wrap.className = 'p13-date-wrap';
+      itinTab.insertBefore(wrap, strip);
+    }
+  }
+
+  function bindEvents() {
+    document.addEventListener('click', (e) => {
+      const t = e.target;
+
+      if (t.closest('#p13-toggle-picker')) {
+        pickerOpen = !pickerOpen;
+        renderDateBar();
+        return;
+      }
+
+      if (t.closest('#p13-btn-save')) {
+        const val = (document.getElementById('p13-date-input')?.value || '').trim();
+        if (!parseYMD(val)) {
+          toast13('請揀選正確嘅出發日期', true);
+          return;
+        }
+        p13.datesByCity[getCityKey()] = val;
+        pickerOpen = false;
+        saveP13(false);
+        const sd = parseYMD(val);
+        const ed = addDays(sd, Math.max(0, getTotalDayCount() - 1));
+        toast13('📅 已設定：' + fmtShortDate(sd) + ' 至 ' + fmtShortDate(ed));
+        return;
+      }
+
+      if (t.closest('#p13-btn-clear')) {
+        delete p13.datesByCity[getCityKey()];
+        pickerOpen = false;
+        saveP13(false);
+        toast13('已清除行程日期顯示');
+        return;
+      }
+
+      if (t.closest('[data-open="swap-day-modal"], .p4-add-itin-btn, .p4-day-opt, .p4-meal-chip')) {
+        setTimeout(applyDatesToOtherDayPickers, 40);
+      }
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') pullPack13(false);
+    });
+  }
+
+  function bootPack13() {
+    loadP13();
+    injectUI();
+    bindEvents();
+
+    const strip = document.getElementById('day-strip');
+    if (strip) {
+      obsStrip = new MutationObserver(() => {
+        applyDatesToStrip();
+        renderDateBar();
+      });
+      obsStrip.observe(strip, { childList: true });
+    }
+
+    const heroTag = document.getElementById('hero-day-tag');
+    if (heroTag) {
+      obsHero = new MutationObserver(() => applyDateToHero());
+      obsHero.observe(heroTag, { childList: true, characterData: true, subtree: true });
+    }
+
+    const hdrTitle = document.getElementById('hdr-title');
+    if (hdrTitle) {
+      obsTitle = new MutationObserver(() => {
+        pickerOpen = false;
+        applyDatesToUI();
+      });
+      obsTitle.observe(hdrTitle, { childList: true, characterData: true, subtree: true });
+    }
+
+    applyDatesToUI();
+
+    pullPack13(true);
+    setInterval(() => {
+      if (document.visibilityState !== 'hidden') pullPack13(false);
+    }, 4500);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(bootPack13, 460));
+  else setTimeout(bootPack13, 460);
+})();
+</script>
+<!-- ===== END UPGRADE PACK v13 ===== -->
 </body>
 </html>
