@@ -17049,5 +17049,681 @@
 })();
 </script>
 <!-- ===== END UPGRADE PACK v17 ===== -->
+  <!-- ===== UPGRADE PACK v18: 一鍵貼字智能排行程 (貼上單日或多日文字 -> 自動識別日期/時間/內容 -> 自選排入邊一日 -> 自動同步雲端) ===== -->
+<style>
+  .p18-entry-btn {
+    width: 100%;
+    display: flex; align-items: center; justify-content: center; gap: 7px;
+    padding: 11px 14px; border-radius: 14px;
+    background: linear-gradient(135deg, #6366f1 0%, #9333ea 100%);
+    color: #ffffff; font-size: 13px; font-weight: 900;
+    border: none; cursor: pointer;
+    box-shadow: 0 4px 12px rgba(99, 102, 241, 0.28);
+    transition: transform 0.12s ease;
+  }
+  .p18-entry-btn:active { transform: scale(0.98); }
+
+  .p18-day-grid {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+  }
+  .p18-day-chip {
+    padding: 7px 4px; border-radius: 10px; text-align: center;
+    font-size: 11px; font-weight: 900; line-height: 1.2;
+    background: #f8fafc; color: #334155; border: 1px solid #cbd5e1;
+    cursor: pointer;
+  }
+  .p18-day-chip.active {
+    background: #4f46e5; color: #ffffff; border-color: #4f46e5;
+  }
+  .p18-day-chip small { display: block; font-size: 9px; font-weight: 700; opacity: 0.85; margin-top: 2px; }
+
+  .p18-card-list {
+    display: flex; flex-direction: column; gap: 8px;
+    max-height: 46vh; overflow-y: auto; padding-right: 2px;
+  }
+  .p18-item-card {
+    background: #f8fafc; border: 1px solid #cbd5e1; border-left: 4px solid #6366f1;
+    border-radius: 12px; padding: 9px;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .p18-row { display: flex; gap: 6px; align-items: center; }
+  .p18-mini-in {
+    padding: 6px 8px; border-radius: 8px; border: 1px solid #cbd5e1;
+    background: #ffffff; font-size: 12px; font-weight: 700; color: #0f172a;
+    min-width: 0;
+  }
+  .p18-mini-sel {
+    padding: 6px 7px; border-radius: 8px; border: 1px solid #818cf8;
+    background: #eef2ff; font-size: 11px; font-weight: 900; color: #3730a3;
+  }
+  .p18-del-btn {
+    padding: 5px 8px; border-radius: 8px; font-size: 11px; font-weight: 900;
+    background: #fef2f2; color: #dc2626; border: 1px solid #fecaca; cursor: pointer;
+    flex-shrink: 0;
+  }
+  .p18-opt-box {
+    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 11px;
+    padding: 8px 10px; display: flex; flex-direction: column; gap: 6px;
+  }
+  .p18-chk-lbl {
+    display: flex; align-items: center; gap: 7px;
+    font-size: 11px; font-weight: 800; color: #334155; cursor: pointer;
+  }
+  .p18-chk-lbl input { width: 15px; height: 15px; flex-shrink: 0; }
+</style>
+
+<script>
+(function () {
+  'use strict';
+
+  const P13_KEY = 'jttd_pack13_dates_v1';
+  const WK_NAMES = ['日', '一', '二', '三', '四', '五', '六'];
+
+  let step = 'input'; // 'input' | 'preview'
+  let rawText = '';
+  let defaultDayIdx = 0;
+  let forceSingleDay = false;
+  let clearDefaultsBefore = false;
+  let parsedItems = []; // [{ uid, dayIdx, time, title, note, cash }]
+  let committing = false;
+
+  function esc18(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&').replace(/</g, '<')
+      .replace(/>/g, '>').replace(/"/g, '"');
+  }
+
+  let t18 = null;
+  function toast18(msg, warn) {
+    const el = document.getElementById('toast');
+    if (!el) return;
+    const ico = document.getElementById('toast-ico');
+    const txt = document.getElementById('toast-msg') || document.getElementById('toast-message');
+    if (ico) ico.textContent = warn ? '⚠️' : '✅';
+    if (txt) txt.textContent = msg;
+    el.classList.add('show');
+    el.classList.remove('opacity-0');
+    clearTimeout(t18);
+    t18 = setTimeout(() => el.classList.remove('show'), 2800);
+  }
+
+  function getCityKey() {
+    return (document.getElementById('hdr-title')?.textContent || 'default').trim();
+  }
+
+  function getTotalDays() {
+    const pills = document.querySelectorAll('#day-strip .day-pill');
+    return pills.length || 8;
+  }
+
+  function getActiveDayIdx() {
+    const act = document.querySelector('#day-strip .day-pill.active');
+    if (act) {
+      const idx = parseInt(act.getAttribute('data-day-idx'), 10);
+      if (!isNaN(idx)) return idx;
+    }
+    return 0;
+  }
+
+  function parseYMD(str) {
+    const m = String(str || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return null;
+    return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  }
+
+  function getTripStartDate() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(P13_KEY) || 'null');
+      const s = raw && raw.datesByCity && raw.datesByCity[getCityKey()];
+      const d = parseYMD(s);
+      if (d) return d;
+    } catch (e) {}
+    return new Date(2027, 0, 3);
+  }
+
+  function getDayShortLabel(idx) {
+    const base = getTripStartDate();
+    const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + idx);
+    return (d.getMonth() + 1) + '/' + d.getDate() + '(' + WK_NAMES[d.getDay()] + ')';
+  }
+
+  function getDayOptionsHtml(selectedIdx) {
+    const total = getTotalDays();
+    let html = '';
+    for (let i = 0; i < total; i++) {
+      html += '<option value="' + i + '" ' + (i === selectedIdx ? 'selected' : '') + '>Day ' + (i + 1) + ' · ' + esc18(getDayShortLabel(i)) + '</option>';
+    }
+    return html;
+  }
+
+  // ==================== 智能解析引擎（支援 AI 行程、單日/多日、Markdown、直槓格式） ====================
+  function cleanMd(line) {
+    return String(line || '')
+      .replace(/\[cite:\s*[^\]]+\]/gi, '')
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(/\*\*|__|`/g, '')
+      .replace(/\*(?=\S)([^*]+?)\*/g, '$1')
+      .trim();
+  }
+
+  function detectDayHeader(cleanLine, totalDays) {
+    const mDay = cleanLine.match(/^(?:#{1,4}\s*)?(?:Day\s*(\d+)|D(\d+)|第\s*(\d+)\s*[日天])(?:\b|[\s（(｜|：:\-—·])/i);
+    if (mDay) {
+      const n = parseInt(mDay[1] || mDay[2] || mDay[3], 10);
+      if (n >= 1 && n <= totalDays) return n - 1;
+    }
+
+    const mDate = cleanLine.match(/^(?:#{1,4}\s*)?(?:(?:20\d{2})[-/年])?\s*(\d{1,2})\s*[\/月]\s*(\d{1,2})\s*(?:[日號])?(?:\s*[（(][週周星期]?[日一二三四五六][）)])?(?=\s|$|[｜|：:\-—])/);
+    if (mDate) {
+      const mm = parseInt(mDate[1], 10);
+      const dd = parseInt(mDate[2], 10);
+      if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) {
+        const base = getTripStartDate();
+        for (let i = 0; i < totalDays; i++) {
+          const cand = new Date(base.getFullYear(), base.getMonth(), base.getDate() + i);
+          if (cand.getMonth() + 1 === mm && cand.getDate() === dd) return i;
+        }
+      }
+    }
+    return null;
+  }
+
+  function isSubDetailLine(rawLine, cleanLine) {
+    const isIndented = /^\s{2,}(?:[\*\-•]|①|②|③)/.test(rawLine);
+    const hasSubPrefix = /^(?:交通|距離|超近公寓|超順路交通|回程超近|回程|玩買食|玩乜買乜|玩乜|買乜|食乜|行乜買乜|行乜|行攰抖氣|順手買甜品|保險貼士|提示|備註|⚠️|💡)[：:\s]/.test(cleanLine);
+    return isIndented || hasSubPrefix;
+  }
+
+  function extractCashIfExplicit(text) {
+    const m = String(text || '').match(/現金\s*[¥￥]?\s*([\d,]+)/);
+    if (m) return m[1].replace(/,/g, '');
+    return '';
+  }
+
+  function parseItineraryText(input, fallbackDay, ignoreDates) {
+    const totalDays = getTotalDays();
+    const lines = String(input || '').replace(/\r\n/g, '\n').split('\n');
+    const results = [];
+    let curDay = Math.max(0, Math.min(totalDays - 1, fallbackDay));
+    let autoHour = 10;
+
+    for (let i = 0; i < lines.length; i++) {
+      const rawLine = lines[i];
+      if (!rawLine || !rawLine.trim()) continue;
+      if (/^\s*[-—=]{3,}\s*$/.test(rawLine)) continue;
+      if (/^\s*\|.*\|\s*$/.test(rawLine) && /---/.test(rawLine)) continue;
+
+      const strippedBullet = rawLine.replace(/^\s*(?:[\*\-•▪▸▶>]+|\d+[\.、])\s*/, '');
+      const clean = cleanMd(strippedBullet);
+      if (!clean) continue;
+
+      if (/^[（(][^）)]{6,}[）)]$/.test(clean) && !/\d{1,2}:\d{2}/.test(clean)) continue;
+
+      // A. 日期標題行
+      const hdrDay = detectDayHeader(clean, totalDays);
+      if (hdrDay !== null) {
+        if (!ignoreDates) curDay = hdrDay;
+        autoHour = 10;
+        continue;
+      }
+
+      // B. 忽略大標題
+      if (/^#{1,3}\s+/.test(rawLine.trim())) continue;
+
+      // C. 標準直槓格式：時間 | 名稱 | 備註 | 現金（可選）
+      const pipeParts = clean.split(/\s*[|｜]\s*/).map(s => s.trim()).filter(Boolean);
+      const isPureTimeCell = pipeParts.length >= 2 && /^\d{1,2}:\d{2}(?:\s*[–\-~〜至]\s*\d{1,2}:\d{2})?$/.test(pipeParts[0]);
+      if (isPureTimeCell) {
+        const tMatch = pipeParts[0].match(/(\d{1,2}:\d{2})(?:\s*[–\-~〜至]\s*(\d{1,2}:\d{2}))?/);
+        const startTime = tMatch ? tMatch[1].padStart(5, '0') : (String(autoHour).padStart(2, '0') + ':00');
+        const rangeExtra = (tMatch && tMatch[2]) ? ('[' + startTime + '–' + tMatch[2] + '] ') : '';
+        const title = pipeParts[1].trim();
+        let note = pipeParts[2] || '';
+        let cash = '';
+        if (pipeParts[3] && /^\d+$/.test(pipeParts[3].replace(/[,¥￥]/g, ''))) {
+          cash = pipeParts[3].replace(/[,¥￥]/g, '');
+        } else if (pipeParts[3]) {
+          note = note ? (note + '・' + pipeParts[3]) : pipeParts[3];
+        }
+        if (!cash) cash = extractCashIfExplicit(note);
+        if (title) {
+          results.push({
+            uid: 'p18_' + i + '_' + Math.random().toString(36).slice(2, 6),
+            dayIdx: curDay,
+            time: startTime,
+            title,
+            note: (rangeExtra + note).trim(),
+            cash
+          });
+        }
+        continue;
+      }
+
+      // D. 帶時間嘅自然句行（例：15:30–19:30（4 小時）｜運河城：主攻 Sanrio...）
+      const startsWithTime = /^(\d{1,2}:\d{2})(?:\s*[–\-~〜至]\s*(\d{1,2}:\d{2}))?/.exec(clean);
+      if (startsWithTime) {
+        const startTime = startsWithTime[1].padStart(5, '0');
+        const endTime = startsWithTime[2] ? startsWithTime[2].padStart(5, '0') : '';
+        let rest = clean.slice(startsWithTime[0].length).trim();
+        let durNote = '';
+        const mDur = rest.match(/^[（(]([^）)]{1,24})[）)]\s*/);
+        if (mDur) {
+          durNote = mDur[1];
+          rest = rest.slice(mDur[0].length).trim();
+        }
+        rest = rest.replace(/^[｜|：:\-—\s]+/, '').trim();
+
+        let title = rest;
+        let note = '';
+        const colonIdx = rest.search(/[：:]/);
+        if (colonIdx !== -1) {
+          title = rest.slice(0, colonIdx).trim();
+          note = rest.slice(colonIdx + 1).trim();
+        }
+
+        title = title.replace(/\s*[｜|]\s*/g, '・').trim();
+        const metaParts = [];
+        if (endTime) metaParts.push(startTime + '–' + endTime);
+        if (durNote) metaParts.push(durNote);
+        if (note) metaParts.push(note);
+
+        if (title) {
+          results.push({
+            uid: 'p18_' + i + '_' + Math.random().toString(36).slice(2, 6),
+            dayIdx: curDay,
+            time: startTime,
+            title,
+            note: metaParts.join('・'),
+            cash: extractCashIfExplicit(note)
+          });
+        }
+        continue;
+      }
+
+      // E. 縮排子項目或說明行 → 合併入上一個行程卡嘅備註
+      if (results.length > 0 && results[results.length - 1].dayIdx === curDay && isSubDetailLine(rawLine, clean)) {
+        const prev = results[results.length - 1];
+        prev.note = prev.note ? (prev.note + ' / ' + clean) : clean;
+        if (!prev.cash) prev.cash = extractCashIfExplicit(clean);
+        continue;
+      }
+
+      // F. 無時間嘅獨立景點行
+      let title = clean;
+      let note = '';
+      if (pipeParts.length >= 2) {
+        title = pipeParts[0];
+        note = pipeParts.slice(1).join('・');
+      } else {
+        const cIdx = clean.search(/[：:]/);
+        if (cIdx !== -1 && cIdx <= 28) {
+          title = clean.slice(0, cIdx).trim();
+          note = clean.slice(cIdx + 1).trim();
+        }
+      }
+      if (title.length >= 2) {
+        const tStr = String(Math.min(22, autoHour)).padStart(2, '0') + ':00';
+        autoHour = Math.min(22, autoHour + 2);
+        results.push({
+          uid: 'p18_' + i + '_' + Math.random().toString(36).slice(2, 6),
+          dayIdx: curDay,
+          time: tStr,
+          title,
+          note,
+          cash: extractCashIfExplicit(note)
+        });
+      }
+    }
+
+    return results;
+  }
+
+  // ==================== 透過原版 #add-stop-modal 寫入（自動兼容原生功能＋雲端同步） ====================
+  function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+  function findAddStopControls() {
+    const openBtn = document.querySelector('[data-open="add-stop-modal"]') ||
+      Array.from(document.querySelectorAll('#tab-itinerary button')).find(b => (b.textContent || '').includes('新增自訂行程'));
+    const modal = document.getElementById('add-stop-modal');
+    const submitBtn = modal ? Array.from(modal.querySelectorAll('button')).find(b =>
+      !b.classList.contains('modal-close') &&
+      !b.hasAttribute('data-close') &&
+      !/取消|關閉|✕|×/.test((b.textContent || '').trim())
+    ) : null;
+    return { openBtn, modal, submitBtn };
+  }
+
+  async function commitItemsToApp(itemsToCommit) {
+    if (committing || !itemsToCommit.length) return;
+    const { openBtn, modal, submitBtn } = findAddStopControls();
+    if (!modal || !submitBtn) {
+      toast18('搵唔到原版新增行程視窗，請重新整理後再試', true);
+      return;
+    }
+
+    committing = true;
+    renderModal();
+
+    const prevVis = modal.style.visibility;
+    const prevOp = modal.style.opacity;
+    modal.style.visibility = 'hidden';
+    modal.style.opacity = '0';
+
+    try {
+      const byDay = {};
+      itemsToCommit.forEach(it => {
+        const d = Number(it.dayIdx) || 0;
+        if (!byDay[d]) byDay[d] = [];
+        byDay[d].push(it);
+      });
+
+      const dayKeys = Object.keys(byDay).map(Number).sort((a, b) => a - b);
+      let addedCount = 0;
+
+      for (const dIdx of dayKeys) {
+        const pill = document.querySelector('#day-strip .day-pill[data-day-idx="' + dIdx + '"]');
+        if (pill) pill.click();
+        await sleep(55);
+
+        if (clearDefaultsBefore) {
+          const delBtns = Array.from(document.querySelectorAll('#timeline-list [data-p15-del-stop]'));
+          for (const db of delBtns) {
+            db.click();
+            await sleep(15);
+          }
+          await sleep(30);
+        }
+
+        for (const it of byDay[dIdx]) {
+          if (openBtn) openBtn.click();
+          const inTime = document.getElementById('new-stop-time');
+          const inTitle = document.getElementById('new-stop-title');
+          const inCash = document.getElementById('new-stop-cash');
+          const inNote = document.getElementById('new-stop-note');
+
+          if (inTime) inTime.value = (it.time || '12:00').trim();
+          if (inTitle) inTitle.value = (it.title || '').trim();
+          if (inCash) inCash.value = (it.cash || '').trim();
+          if (inNote) inNote.value = (it.note || '').trim();
+
+          submitBtn.click();
+          addedCount++;
+          await sleep(25);
+        }
+      }
+
+      if (dayKeys.length > 0) {
+        const firstPill = document.querySelector('#day-strip .day-pill[data-day-idx="' + dayKeys[0] + '"]');
+        if (firstPill) firstPill.click();
+      }
+
+      document.getElementById('p18-modal')?.classList.add('hidden');
+      const dayListTxt = dayKeys.map(d => 'Day ' + (d + 1)).join('、');
+      toast18('🚀 已成功排入 ' + addedCount + ' 個行程至 ' + dayListTxt + '！');
+    } finally {
+      modal.classList.add('hidden');
+      modal.style.visibility = prevVis;
+      modal.style.opacity = prevOp;
+      committing = false;
+    }
+  }
+
+  // ==================== Modal UI ====================
+  function renderModal() {
+    const box = document.getElementById('p18-modal-box');
+    if (!box) return;
+
+    if (step === 'input') {
+      const total = getTotalDays();
+      let dayBtns = '';
+      for (let i = 0; i < total; i++) {
+        dayBtns +=
+          '<button type="button" class="p18-day-chip ' + (defaultDayIdx === i ? 'active' : '') + '" data-p18-def-day="' + i + '">' +
+            'Day ' + (i + 1) + '<small>' + esc18(getDayShortLabel(i)) + '</small>' +
+          '</button>';
+      }
+
+      box.innerHTML =
+        '<div class="modal-head">' +
+          '<div><h3 class="modal-title">📋 一鍵貼字排行程</h3>' +
+          '<div class="card-sub">貼上 AI 行程文字，自動拆成時間軸卡片並排入指定日數</div></div>' +
+          '<button type="button" class="modal-close" data-p18-close="1">✕</button>' +
+        '</div>' +
+        '<div style="display:flex;flex-direction:column;gap:9px;">' +
+          '<div>' +
+            '<div class="memo-label" style="margin-bottom:5px;">1. 預設排去邊一日（若文字冇寫日期就會全部排落去呢日）：</div>' +
+            '<div class="p18-day-grid">' + dayBtns + '</div>' +
+          '</div>' +
+          '<div class="p18-opt-box">' +
+            '<label class="p18-chk-lbl">' +
+              '<input type="checkbox" id="p18-chk-force" ' + (forceSingleDay ? 'checked' : '') + '>' +
+              '強制全部排去上面揀定嗰一日（唔自動跟文字入面嘅 1/6、Day 4 分日）' +
+            '</label>' +
+          '</div>' +
+          '<div>' +
+            '<label class="memo-label">2. 貼上行程文字（支援單日、成個 7 日行程、或「時間 | 名稱 | 備註」）</label>' +
+            '<textarea id="p18-textarea" class="field-textarea" rows="7" placeholder="例：\n1/6（三）\n10:00 | LaLaport 福岡 | 睇 1:1 ν高達、Jump Shop\n15:00 | 博多站 AMU | 8F Nintendo、阪急 Sanrio\n19:30 | 兼虎拉麵 | 博多 Deitos 2F">' + esc18(rawText) + '</textarea>' +
+          '</div>' +
+          '<div style="display:flex;gap:7px;">' +
+            '<button type="button" class="btn btn-soft btn-sm" id="p18-btn-clear" style="flex-shrink:0;">清空</button>' +
+            '<button type="button" class="btn btn-primary btn-full" id="p18-btn-parse">✨ 一鍵智能拆成行程卡片</button>' +
+          '</div>' +
+        '</div>';
+      return;
+    }
+
+    const hasV15 = !!document.getElementById('p15-modal');
+    const daysSet = Array.from(new Set(parsedItems.map(x => Number(x.dayIdx)))).sort((a, b) => a - b);
+    const daysSummary = daysSet.map(d => 'Day ' + (d + 1)).join('、') || '無';
+
+    box.innerHTML =
+      '<div class="modal-head">' +
+        '<div><h3 class="modal-title">🗓️ 預覽並微調（共 ' + parsedItems.length + ' 個）</h3>' +
+        '<div class="card-sub">已自動對應：' + esc18(daysSummary) + '・每張卡都可獨立改日數</div></div>' +
+        '<button type="button" class="modal-close" data-p18-close="1">✕</button>' +
+      '</div>' +
+      '<div style="display:flex;flex-direction:column;gap:8px;">' +
+        '<div class="p18-row" style="justify-content:space-between;background:#eef2ff;padding:7px 9px;border-radius:10px;border:1px solid #c7d2fe;">' +
+          '<span style="font-size:11px;font-weight:900;color:#3730a3;">全部改排去：</span>' +
+          '<select id="p18-batch-day" class="p18-mini-sel" style="flex:1;max-width:170px;">' +
+            '<option value="">— 保持各自日數 —</option>' +
+            getDayOptionsHtml(-1) +
+          '</select>' +
+        '</div>' +
+        (hasV15
+          ? '<div class="p18-opt-box">' +
+              '<label class="p18-chk-lbl">' +
+                '<input type="checkbox" id="p18-chk-clear-def" ' + (clearDefaultsBefore ? 'checked' : '') + '>' +
+                '🗑 排入前先自動隱藏該日原本預設行程（可隨時喺行程頁還原）' +
+              '</label>' +
+            '</div>'
+          : '') +
+        (parsedItems.length
+          ? '<div class="p18-card-list no-scrollbar">' +
+              parsedItems.map((it, idx) =>
+                '<div class="p18-item-card" data-p18-idx="' + idx + '">' +
+                  '<div class="p18-row">' +
+                    '<select class="p18-mini-sel" data-p18-f="dayIdx" data-idx="' + idx + '">' + getDayOptionsHtml(Number(it.dayIdx)) + '</select>' +
+                    '<input type="text" class="p18-mini-in" style="width:68px;text-align:center;" data-p18-f="time" data-idx="' + idx + '" value="' + esc18(it.time) + '" placeholder="10:00">' +
+                    '<input type="number" class="p18-mini-in" style="width:74px;" data-p18-f="cash" data-idx="' + idx + '" value="' + esc18(it.cash) + '" placeholder="現金¥">' +
+                    '<button type="button" class="p18-del-btn" data-p18-rm="' + idx + '">✕</button>' +
+                  '</div>' +
+                  '<input type="text" class="p18-mini-in" style="width:100%;" data-p18-f="title" data-idx="' + idx + '" value="' + esc18(it.title) + '" placeholder="行程名稱（必填）">' +
+                  '<input type="text" class="p18-mini-in" style="width:100%;font-weight:600;color:#475569;" data-p18-f="note" data-idx="' + idx + '" value="' + esc18(it.note) + '" placeholder="備註／交通／必買必食">' +
+                '</div>'
+              ).join('') +
+            '</div>'
+          : '<div style="text-align:center;padding:18px;font-size:12px;color:#64748b;">未拆出任何行程，請按返回檢查文字格式。</div>') +
+        '<div style="display:flex;gap:7px;">' +
+          '<button type="button" class="btn btn-soft btn-sm" id="p18-btn-back" style="flex-shrink:0;" ' + (committing ? 'disabled' : '') + '>← 返回改字</button>' +
+          '<button type="button" class="btn btn-primary btn-full" id="p18-btn-commit" ' + (committing || !parsedItems.length ? 'disabled' : '') + '>' +
+            (committing ? '⏳ 正在寫入行程...' : ('🚀 一鍵全部排入行程 (' + parsedItems.length + ' 個)')) +
+          '</button>' +
+        '</div>' +
+      '</div>';
+  }
+
+  function injectUI() {
+    const host = document.querySelector('.app-shell') || document.body;
+    if (!document.getElementById('p18-modal')) {
+      const m = document.createElement('div');
+      m.id = 'p18-modal';
+      m.className = 'modal-backdrop hidden';
+      m.style.zIndex = '128';
+      m.innerHTML = '<div id="p18-modal-box" class="modal-box no-scrollbar"></div>';
+      host.appendChild(m);
+    }
+
+    if (!document.getElementById('p18-open-btn')) {
+      const addStopBtn = document.querySelector('[data-open="add-stop-modal"]');
+      const timeline = document.getElementById('timeline-list');
+      const btn = document.createElement('button');
+      btn.id = 'p18-open-btn';
+      btn.type = 'button';
+      btn.className = 'p18-entry-btn';
+      btn.textContent = '📋 一鍵貼字排行程（貼上文字自動分日填入）';
+
+      if (addStopBtn && addStopBtn.parentElement) {
+        addStopBtn.parentElement.insertAdjacentElement('afterend', btn);
+      } else if (timeline) {
+        timeline.insertAdjacentElement('beforebegin', btn);
+      }
+    }
+  }
+
+  function bindEvents() {
+    document.addEventListener('click', (e) => {
+      const t = e.target;
+
+      if (t.closest('#p18-open-btn')) {
+        defaultDayIdx = getActiveDayIdx();
+        step = 'input';
+        renderModal();
+        document.getElementById('p18-modal')?.classList.remove('hidden');
+        return;
+      }
+
+      if (t.closest('[data-p18-close]') || t.id === 'p18-modal') {
+        if (!committing) document.getElementById('p18-modal')?.classList.add('hidden');
+        return;
+      }
+
+      const defDayBtn = t.closest('[data-p18-def-day]');
+      if (defDayBtn) {
+        defaultDayIdx = parseInt(defDayBtn.getAttribute('data-p18-def-day'), 10) || 0;
+        const ta = document.getElementById('p18-textarea');
+        if (ta) rawText = ta.value;
+        renderModal();
+        return;
+      }
+
+      if (t.closest('#p18-btn-clear')) {
+        rawText = '';
+        const ta = document.getElementById('p18-textarea');
+        if (ta) ta.value = '';
+        return;
+      }
+
+      if (t.closest('#p18-btn-parse')) {
+        const ta = document.getElementById('p18-textarea');
+        rawText = ta ? ta.value : '';
+        if (!rawText.trim()) {
+          toast18('請先貼上行程文字', true);
+          return;
+        }
+        parsedItems = parseItineraryText(rawText, defaultDayIdx, forceSingleDay);
+        if (!parsedItems.length) {
+          toast18('搵唔到可拆解嘅行程行，請試下每行寫「時間 | 景點 | 備註」', true);
+          return;
+        }
+        step = 'preview';
+        renderModal();
+        return;
+      }
+
+      if (t.closest('#p18-btn-back')) {
+        step = 'input';
+        renderModal();
+        return;
+      }
+
+      const rmBtn = t.closest('[data-p18-rm]');
+      if (rmBtn) {
+        const idx = parseInt(rmBtn.getAttribute('data-p18-rm'), 10);
+        if (!isNaN(idx)) {
+          parsedItems.splice(idx, 1);
+          renderModal();
+        }
+        return;
+      }
+
+      if (t.closest('#p18-btn-commit')) {
+        const valid = parsedItems.filter(it => (it.title || '').trim().length > 0);
+        if (!valid.length) {
+          toast18('至少要有一張有效行程卡', true);
+          return;
+        }
+        commitItemsToApp(valid);
+        return;
+      }
+    });
+
+    document.addEventListener('change', (e) => {
+      const t = e.target;
+      if (!t) return;
+
+      if (t.id === 'p18-chk-force') {
+        forceSingleDay = !!t.checked;
+        return;
+      }
+      if (t.id === 'p18-chk-clear-def') {
+        clearDefaultsBefore = !!t.checked;
+        return;
+      }
+      if (t.id === 'p18-batch-day') {
+        const v = t.value;
+        if (v !== '') {
+          const d = parseInt(v, 10);
+          parsedItems.forEach(it => { it.dayIdx = d; });
+          renderModal();
+        }
+        return;
+      }
+      const f = t.getAttribute('data-p18-f');
+      if (f) {
+        const idx = parseInt(t.getAttribute('data-idx'), 10);
+        if (!isNaN(idx) && parsedItems[idx]) {
+          parsedItems[idx][f] = (f === 'dayIdx') ? (parseInt(t.value, 10) || 0) : t.value;
+        }
+      }
+    });
+
+    document.addEventListener('input', (e) => {
+      const t = e.target;
+      if (!t) return;
+      if (t.id === 'p18-textarea') {
+        rawText = t.value;
+        return;
+      }
+      const f = t.getAttribute('data-p18-f');
+      if (f && f !== 'dayIdx') {
+        const idx = parseInt(t.getAttribute('data-idx'), 10);
+        if (!isNaN(idx) && parsedItems[idx]) {
+          parsedItems[idx][f] = t.value;
+        }
+      }
+    });
+  }
+
+  function bootPack18() {
+    injectUI();
+    bindEvents();
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(bootPack18, 520));
+  else setTimeout(bootPack18, 520);
+})();
+</script>
+<!-- ===== END UPGRADE PACK v18 ===== -->
 </body>
 </html>
