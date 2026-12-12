@@ -15573,5 +15573,758 @@
 })();
 </script>
 <!-- ===== END UPGRADE PACK v15 ===== -->
+  <!-- ===== UPGRADE PACK v16: 地圖即時加減同步修復版 (修正 v14 失效問題：+1 餐廳即時上圖、-1 餐廳即時消失、支援日本國土地理院精準定位) ===== -->
+<style>
+  /* 隱藏舊版 v14 狀態列與標記，完全由 v16 接管 */
+  #p14-map-bar, .p14-pin-dot { display: none !important; }
+
+  .p16-map-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
+    background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 12px;
+    padding: 7px 10px; margin-top: 8px;
+  }
+  .p16-map-stat {
+    font-size: 11px; font-weight: 800; color: #312e81; line-height: 1.35;
+  }
+  .p16-map-btns { display: flex; gap: 5px; flex-wrap: wrap; }
+  .p16-mini-btn {
+    padding: 4px 9px; border-radius: 999px; font-size: 10px; font-weight: 900;
+    background: #ffffff; color: #4338ca; border: 1px solid #c7d2fe; cursor: pointer;
+  }
+  .p16-mini-btn.navy { background: #0f172a; color: #ffffff; border-color: #0f172a; }
+  .p16-mini-btn:disabled { opacity: 0.55; }
+  .p16-pin-dot {
+    width: 20px; height: 20px; border-radius: 999px;
+    border: 2.5px solid #ffffff; box-shadow: 0 2px 7px rgba(15, 23, 42, 0.5);
+    display: flex; align-items: center; justify-content: center;
+    color: #ffffff; font-size: 10px; font-weight: 900;
+  }
+  .p16-popup { font-family: inherit; min-width: 175px; max-width: 235px; line-height: 1.45; }
+  .p16-popup-title { font-size: 13px; font-weight: 900; color: #0f172a; margin-bottom: 3px; }
+  .p16-popup-addr { font-size: 11px; color: #475569; margin-bottom: 4px; }
+  .p16-popup-note { font-size: 11px; color: #334155; background: #f8fafc; padding: 4px 6px; border-radius: 7px; margin-bottom: 6px; }
+  .p16-popup-nav {
+    display: inline-block; font-size: 11px; font-weight: 900; color: #2563eb; text-decoration: none;
+  }
+</style>
+
+<script>
+(function () {
+  'use strict';
+
+  const V3_KEY = 'jttd_super_v3_data';
+  const P8_KEY = 'jttd_pack8_custom_del_v1';
+  const P10_KEY = 'jttd_pack10_edits_v1';
+  const P16_GEO_KEY = 'jttd_pack16_geocache_v1';
+  const BASE_KEY = 'japan_trip_trip_day_v1';
+
+  // 各區街區保底座標（+1 餐廳即時出點，再於背景自動升級成精準門牌位置）
+  const AREA_ANCHORS = [
+    { re: /金鱗湖|金鳞湖/, lat: 33.2665, lng: 131.3693 },
+    { re: /湯之坪|汤之坪|湯の坪|由布院|湯布院|yufuin/i, lat: 33.2654, lng: 131.3612 },
+    { re: /福岡空港|福岡機場|fukuoka airport/i, lat: 33.5973, lng: 130.4488 },
+    { re: /桜坂|櫻坂|sakurazaka/i, lat: 33.5784, lng: 130.3887 },
+    { re: /平尾|hirao/i, lat: 33.5748, lng: 130.3996 },
+    { re: /薬院|藥院|yakuin/i, lat: 33.5818, lng: 130.3965 },
+    { re: /今泉|imaizumi/i, lat: 33.5866, lng: 130.3998 },
+    { re: /大濠公園|大濠公园|ohori/i, lat: 33.5860, lng: 130.3764 },
+    { re: /箱崎|hakozaki/i, lat: 33.6194, lng: 130.4242 },
+    { re: /西新|nishijin/i, lat: 33.5835, lng: 130.3592 },
+    { re: /昭代|shodai/i, lat: 33.5762, lng: 130.3556 },
+    { re: /舞鶴|舞鹤|maizuru/i, lat: 33.5924, lng: 130.3915 },
+    { re: /赤坂|akasaka/i, lat: 33.5892, lng: 130.3895 },
+    { re: /大名|daimyo/i, lat: 33.5887, lng: 130.3948 },
+    { re: /中洲|nakasu/i, lat: 33.5931, lng: 130.4063 },
+    { re: /天神|tenjin/i, lat: 33.5912, lng: 130.3989 },
+    { re: /祇園|祇园|gion/i, lat: 33.5944, lng: 130.4143 },
+    { re: /博多駅東|博多站東/, lat: 33.5906, lng: 130.4245 },
+    { re: /博多|hakata/i, lat: 33.5902, lng: 130.4207 },
+    { re: /日田|hita/i, lat: 33.3213, lng: 130.9410 },
+    { re: /小倉|小仓|kokura/i, lat: 33.8868, lng: 130.8825 },
+    { re: /門司港|门司港|mojiko/i, lat: 33.9455, lng: 130.9616 },
+    { re: /太宰府|dazaifu/i, lat: 33.5215, lng: 130.5349 },
+    { re: /福岡|fukuoka/i, lat: 33.5902, lng: 130.4017 }
+  ];
+
+  let theMap = null;
+  let customLayerGroup = null;
+  let customMarkersById = {};
+  let builtinRegistry = new Map(); // stamp -> { layer, parent, normPopup, popupText }
+  let isInternalOp = false;
+  let lastCustomSig = '';
+  let geoCache = {}; // { fid: { lat, lng, approx, tried, key } }
+  let geocodingBusy = false;
+  let syncTimer = null;
+  let foodObs = null;
+  let visBuiltinCount = 0;
+  let hiddenDeletedCount = 0;
+  let visCustomCount = 0;
+
+  function esc16(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&').replace(/</g, '<')
+      .replace(/>/g, '>').replace(/"/g, '"');
+  }
+
+  function loadGeoCache() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(P16_GEO_KEY) || '{}');
+      geoCache = (raw && typeof raw === 'object') ? raw : {};
+    } catch (e) { geoCache = {}; }
+  }
+
+  function saveGeoCache() {
+    try { localStorage.setItem(P16_GEO_KEY, JSON.stringify(geoCache)); } catch (e) {}
+  }
+
+  function readJSON(key) {
+    try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; }
+  }
+
+  function getFoodListEl() {
+    return document.getElementById('food-list') || document.getElementById('food-list-container');
+  }
+
+  function getCityKey() {
+    return (document.getElementById('hdr-title')?.textContent || 'default').trim();
+  }
+
+  function getCityHint() {
+    const b = readJSON(BASE_KEY) || {};
+    if (b.cityId === 'tokyo') return '東京';
+    if (b.cityId === 'kansai') return '大阪';
+    if (b.cityId === 'hokkaido') return '札幌';
+    if (b.cityId === 'custom' && b.customCity?.title) return b.customCity.title.split(' ')[0];
+    return '福岡';
+  }
+
+  function stripHtml(html) {
+    if (typeof html === 'string') {
+      const d = document.createElement('div');
+      d.innerHTML = html;
+      return (d.textContent || '').replace(/\s+/g, ' ').trim();
+    }
+    if (html && html.textContent) return html.textContent.replace(/\s+/g, ' ').trim();
+    return '';
+  }
+
+  function normTxt(s) {
+    return String(s || '').replace(/[\s ・·\-—–_()（）\[\]【】「」『』]/g, '').toLowerCase();
+  }
+
+  function coreName(s) {
+    return normTxt(String(s || '').replace(/[（(][^）)]*[）)]/g, ''));
+  }
+
+  function hashNum(str) {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return Math.abs(h);
+  }
+
+  function validJpCoord(lat, lng) {
+    return Number.isFinite(lat) && Number.isFinite(lng) && lat >= 24 && lat <= 46 && lng >= 122 && lng <= 146;
+  }
+
+  // ==================== 1. 立即停用舊版 v14 並零延遲接管 Leaflet Map ====================
+  function disarmV14() {
+    if (!window.L || !L.Map) return;
+    L.Map.__p14Hooked = true;
+    ['invalidateSize', 'setView', 'flyTo', 'addLayer', 'fitBounds', 'fire'].forEach(fn => {
+      if (typeof L.Map.prototype[fn] === 'function') {
+        L.Map.prototype[fn].__p14Wrapped = true;
+      }
+    });
+    if (L.LayerGroup && typeof L.LayerGroup.prototype.addLayer === 'function') {
+      L.LayerGroup.prototype.addLayer.__p14Wrapped = true;
+    }
+  }
+
+  function captureMap(m) {
+    if (!m || !window.L || !(m instanceof L.Map)) return;
+    if (theMap === m) return;
+    theMap = m;
+    isInternalOp = true;
+    try {
+      customLayerGroup = L.layerGroup();
+      customLayerGroup._p16Custom = true;
+      customLayerGroup.addTo(theMap);
+    } finally {
+      isInternalOp = false;
+    }
+    scheduleMapSync(40);
+    setTimeout(() => refineApproxCoords(false), 350);
+  }
+
+  function installLeafletHooks() {
+    if (!window.L || !L.Map) return;
+    disarmV14();
+    if (L.Map.__p16Hooked) return;
+    L.Map.__p16Hooked = true;
+
+    L.Map.addInitHook(function () {
+      captureMap(this);
+    });
+
+    ['invalidateSize', 'setView', 'flyTo', 'panTo', 'addLayer', 'fitBounds'].forEach(fn => {
+      const orig = L.Map.prototype[fn];
+      if (typeof orig !== 'function') return;
+      const wrapped = function (arg0) {
+        if (!theMap) captureMap(this);
+        const res = orig.apply(this, arguments);
+        if (!isInternalOp && arg0 && !arg0._p16Custom && arg0 !== customLayerGroup) {
+          if (fn === 'addLayer' || fn === 'invalidateSize') scheduleMapSync(90);
+        }
+        return res;
+      };
+      wrapped.__p14Wrapped = true;
+      L.Map.prototype[fn] = wrapped;
+    });
+
+    // 攔截任何地圖事件（確保已提前建立嘅地圖實例 100% 捕獲）
+    if (L.Evented && typeof L.Evented.prototype.fire === 'function') {
+      const origFire = L.Evented.prototype.fire;
+      const wrappedFire = function () {
+        if (!theMap && this instanceof L.Map) captureMap(this);
+        return origFire.apply(this, arguments);
+      };
+      wrappedFire.__p14Wrapped = true;
+      L.Evented.prototype.fire = wrappedFire;
+    }
+
+    if (L.LayerGroup) {
+      const origLGAdd = L.LayerGroup.prototype.addLayer;
+      if (typeof origLGAdd === 'function') {
+        const wrappedLGAdd = function (layer) {
+          const res = origLGAdd.apply(this, arguments);
+          if (!isInternalOp && this !== customLayerGroup && !this._p16Custom) {
+            if (!theMap && this._map) captureMap(this._map);
+            scheduleMapSync(90);
+          }
+          return res;
+        };
+        wrappedLGAdd.__p14Wrapped = true;
+        L.LayerGroup.prototype.addLayer = wrappedLGAdd;
+      }
+
+      const origLGClear = L.LayerGroup.prototype.clearLayers;
+      if (typeof origLGClear === 'function') {
+        L.LayerGroup.prototype.clearLayers = function () {
+          if (!isInternalOp && this !== customLayerGroup && !this._p16Custom) {
+            for (const [k, info] of builtinRegistry.entries()) {
+              if (info.parent === this) builtinRegistry.delete(k);
+            }
+          }
+          return origLGClear.apply(this, arguments);
+        };
+      }
+    }
+  }
+
+  function probeExistingMap() {
+    if (theMap || !window.L) return;
+    try {
+      for (const k of Object.keys(window)) {
+        const v = window[k];
+        if (v && v instanceof L.Map) { captureMap(v); return; }
+      }
+    } catch (e) {}
+    try { window.dispatchEvent(new Event('resize')); } catch (e) {}
+    const container = document.querySelector('#tab-food .leaflet-container, .leaflet-container');
+    if (container) {
+      try {
+        container.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 5, clientY: 5 }));
+      } catch (e) {}
+    }
+  }
+
+  // ==================== 2. 街區保底座標 + 讀取最新自訂餐廳 ====================
+  function fallbackAreaCoord(id, name, addr) {
+    const combined = (addr || '') + ' ' + (name || '') + ' ' + getCityHint();
+    for (const a of AREA_ANCHORS) {
+      if (a.re.test(combined)) {
+        const h = hashNum(id || name || 'x');
+        const angle = (h % 360) * (Math.PI / 180);
+        const radius = 0.00022 + ((h % 9) * 0.000045);
+        return {
+          lat: Number((a.lat + Math.cos(angle) * radius).toFixed(6)),
+          lng: Number((a.lng + Math.sin(angle) * radius * 1.15).toFixed(6)),
+          approx: true
+        };
+      }
+    }
+    return { lat: 33.5902, lng: 130.4017, approx: true };
+  }
+
+  function getActiveCustomFoods() {
+    const v3 = readJSON(V3_KEY);
+    const p10 = readJSON(P10_KEY);
+    const foodEdits = (p10 && p10.foodEdits) ? p10.foodEdits : {};
+    const list = (v3 && v3.food && Array.isArray(v3.food.customList)) ? v3.food.customList : [];
+    const cats = (v3 && v3.food && Array.isArray(v3.food.categories)) ? v3.food.categories : [];
+    const catMap = (v3 && v3.food && v3.food.catMap) ? v3.food.catMap : {};
+    const cityKey = getCityKey();
+
+    return list
+      .filter(it => it && it.id && (!it.cityKey || it.cityKey === cityKey || it.cityKey === 'all'))
+      .map(it => {
+        const ed = foodEdits[it.id] || {};
+        const name = (ed.name || it.name || '').trim();
+        const addr = (ed.addr !== undefined ? ed.addr : (it.addr || '')).trim();
+        const note = (ed.queue !== undefined ? ed.queue : (it.note || '')).trim();
+        const cids = Array.isArray(catMap[it.id]) ? catMap[it.id] : (Array.isArray(it.cats) ? it.cats : []);
+        const firstCat = cats.find(c => cids.includes(c.id));
+        const color = firstCat?.color || '#7c3aed';
+        const catName = firstCat?.name || '自訂餐廳';
+        const gKey = name + '|' + addr;
+
+        let lat = null, lng = null, approx = false, needsRefine = false;
+        const cached = geoCache[it.id];
+        if (cached && cached.key === gKey && validJpCoord(cached.lat, cached.lng)) {
+          lat = cached.lat;
+          lng = cached.lng;
+          approx = !!cached.approx;
+          needsRefine = approx && !cached.tried;
+        } else if (typeof it.lat === 'number' && typeof it.lng === 'number' && validJpCoord(it.lat, it.lng) && !ed.addr) {
+          lat = it.lat;
+          lng = it.lng;
+          approx = false;
+          needsRefine = false;
+        } else {
+          // 立即畀出街區座標，令 +1 餐廳 0 秒即現於地圖，再於背景精準定位
+          const fb = fallbackAreaCoord(it.id, name, addr);
+          lat = fb.lat;
+          lng = fb.lng;
+          approx = true;
+          needsRefine = true;
+        }
+
+        return { id: it.id, name, addr, note, color, catName, lat, lng, approx, needsRefine, gKey };
+      });
+  }
+
+  // ==================== 3. 掃描並登記原版地圖預設標記 ====================
+  function collectBuiltinMarkers() {
+    if (!theMap || !window.L) return;
+
+    const scan = (container, parentGroup) => {
+      if (!container || typeof container.eachLayer !== 'function') return;
+      container.eachLayer(layer => {
+        if (!layer || layer === customLayerGroup || layer._p16Custom) return;
+        if (layer instanceof L.LayerGroup && typeof layer.eachLayer === 'function') {
+          scan(layer, layer);
+          return;
+        }
+        if (layer instanceof L.TileLayer || (layer instanceof L.Circle && !(layer instanceof L.CircleMarker))) return;
+        const isPin = (layer instanceof L.Marker) || (layer instanceof L.CircleMarker);
+        if (!isPin) return;
+
+        const popup = typeof layer.getPopup === 'function' ? layer.getPopup() : null;
+        if (!popup) return;
+        const popupText = stripHtml(popup.getContent());
+        if (!popupText) return;
+
+        if (!/google\s*maps|導航|步行|只收現金|可刷卡|營業|招牌/i.test(popupText) && /定位中心|我的位置|目前位置/.test(popupText)) {
+          return;
+        }
+
+        const stamp = L.Util.stamp(layer);
+        builtinRegistry.set(stamp, {
+          layer,
+          parent: parentGroup || theMap,
+          popupText,
+          normPopup: normTxt(popupText)
+        });
+      });
+    };
+
+    scan(theMap, theMap);
+  }
+
+  function matchNameToPopup(name, normPopup) {
+    const n1 = normTxt(name);
+    if (n1.length >= 2 && normPopup.includes(n1)) return true;
+    const n2 = coreName(name);
+    if (n2.length >= 2 && normPopup.includes(n2)) return true;
+    return false;
+  }
+
+  // ==================== 4. 核心雙向同步：-1 即移除、+1 即顯示 ====================
+  function syncMapNow() {
+    syncTimer = null;
+    if (!theMap) {
+      probeExistingMap();
+      if (!theMap) {
+        renderMapStatusBar('⏳ 等待地圖載入中...');
+        return;
+      }
+    }
+
+    collectBuiltinMarkers();
+
+    const p8 = readJSON(P8_KEY);
+    const deletedMap = (p8 && p8.deletedFoods && typeof p8.deletedFoods === 'object') ? p8.deletedFoods : {};
+    const deletedNames = Object.values(deletedMap).map(x => x && x.name).filter(Boolean);
+
+    const listEl = getFoodListEl();
+    const visibleBuiltinNames = [];
+    const hiddenBuiltinNames = [];
+    let listHasCards = false;
+
+    if (listEl) {
+      const allCards = listEl.querySelectorAll('.food-card');
+      listHasCards = allCards.length > 0;
+      allCards.forEach(card => {
+        const isCustom = card.classList.contains('sp3-custom-card') || card.getAttribute('data-sp3-custom') === '1';
+        if (isCustom) return;
+        const nm = (card.querySelector('.food-name')?.textContent || '').trim();
+        if (!nm) return;
+        if (card.classList.contains('hidden')) hiddenBuiltinNames.push(nm);
+        else visibleBuiltinNames.push(nm);
+      });
+    }
+
+    // A. 真正從地圖圖層移除已刪／被篩走嘅預設餐廳，並還原未被刪且可見嘅餐廳
+    visBuiltinCount = 0;
+    hiddenDeletedCount = 0;
+
+    isInternalOp = true;
+    try {
+      for (const info of builtinRegistry.values()) {
+        const { layer, parent, normPopup } = info;
+        const isDeleted = deletedNames.some(dn => matchNameToPopup(dn, normPopup));
+        let isFilteredOut = false;
+        if (!isDeleted && hiddenBuiltinNames.length > 0) {
+          const inHidden = hiddenBuiltinNames.some(hn => matchNameToPopup(hn, normPopup));
+          const inVis = visibleBuiltinNames.some(vn => matchNameToPopup(vn, normPopup));
+          if (inHidden && !inVis) isFilteredOut = true;
+        }
+
+        const shouldHide = isDeleted || isFilteredOut;
+        if (shouldHide) {
+          if (typeof layer.closePopup === 'function') layer.closePopup();
+          if (parent && typeof parent.removeLayer === 'function' && parent.hasLayer && parent.hasLayer(layer)) {
+            parent.removeLayer(layer);
+          }
+          if (theMap.hasLayer && theMap.hasLayer(layer)) {
+            theMap.removeLayer(layer);
+          }
+          if (isDeleted) hiddenDeletedCount++;
+        } else {
+          if (parent && typeof parent.addLayer === 'function' && (!parent.hasLayer || !parent.hasLayer(layer))) {
+            parent.addLayer(layer);
+          }
+          visBuiltinCount++;
+        }
+      }
+
+      // B. 渲染所有新增嘅自訂餐廳（有變動先重繪，唔會閃爍）
+      if (!customLayerGroup || !theMap.hasLayer(customLayerGroup)) {
+        customLayerGroup = L.layerGroup();
+        customLayerGroup._p16Custom = true;
+        customLayerGroup.addTo(theMap);
+      }
+
+      const customs = getActiveCustomFoods();
+      const toDraw = customs.filter(item => {
+        if (!listHasCards) return true;
+        const cardEl = listEl?.querySelector('.food-card[data-fly-food="' + CSS.escape(item.id) + '"]');
+        if (cardEl) return !cardEl.classList.contains('hidden');
+        return true;
+      });
+
+      visCustomCount = toDraw.length;
+      const sig = toDraw.map(it =>
+        [it.id, it.lat, it.lng, it.color, it.name, it.addr, it.approx ? '1' : '0'].join('|')
+      ).join(';;');
+
+      if (sig !== lastCustomSig) {
+        lastCustomSig = sig;
+        customLayerGroup.clearLayers();
+        customMarkersById = {};
+
+        toDraw.forEach(item => {
+          const icon = L.divIcon({
+            className: '',
+            html: '<div class="p16-pin-dot" style="background:' + esc16(item.color) + ';">★</div>',
+            iconSize: [20, 20],
+            iconAnchor: [10, 10],
+            popupAnchor: [0, -11]
+          });
+
+          const gUrl = 'https://www.google.com/maps/search/?api=1&query=' +
+            encodeURIComponent(item.name + ' ' + (item.addr || getCityHint()));
+
+          const popupHtml =
+            '<div class="p16-popup">' +
+              '<div style="font-size:10px;font-weight:900;color:' + esc16(item.color) + ';margin-bottom:2px;">★ ' + esc16(item.catName) + '</div>' +
+              '<div class="p16-popup-title">' + esc16(item.name) + '</div>' +
+              (item.addr ? '<div class="p16-popup-addr">📍 ' + esc16(item.addr) + '</div>' : '') +
+              (item.approx ? '<div style="font-size:10px;color:#b45309;font-weight:800;margin-bottom:4px;">📍 街區定位（點下方 Google Maps 最精準）</div>' : '') +
+              (item.note ? '<div class="p16-popup-note">' + esc16(item.note) + '</div>' : '') +
+              '<a class="p16-popup-nav" href="' + esc16(gUrl) + '" target="_blank" rel="noopener">Google Maps 導航 ↗</a>' +
+            '</div>';
+
+          const m = L.marker([item.lat, item.lng], { icon }).bindPopup(popupHtml);
+          m._p16Custom = true;
+          m.addTo(customLayerGroup);
+          customMarkersById[item.id] = m;
+        });
+      }
+    } finally {
+      isInternalOp = false;
+    }
+
+    renderMapStatusBar();
+  }
+
+  function scheduleMapSync(delay) {
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(syncMapNow, typeof delay === 'number' ? delay : 70);
+  }
+
+  // ==================== 5. 背景精準定位 (日本國土地理院 GSI 優先 -> Nominatim -> Photon) ====================
+  function cleanJpAddr(addr) {
+    let s = String(addr || '').trim();
+    s = s.replace(/〒?\s*\d{3}[-ー－]\d{4}/g, '').trim();
+    s = s.replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
+    s = s.replace(/[－ー—–]/g, '-');
+    s = s.replace(/(\d+-\d+(?:-\d+)?)\s+[^\d].*$/, '$1');
+    s = s.replace(/(\d+)\s*丁目\s*/g, '$1-');
+    s = s.replace(/(\d+)\s*(?:番地|番|号)/g, '$1');
+    return s.trim();
+  }
+
+  async function queryGSI(q) {
+    if (!q || q.length < 3) return null;
+    try {
+      const res = await fetch('https://msearch.gsi.go.jp/address-search/AddressSearch?q=' + encodeURIComponent(q));
+      if (!res.ok) return null;
+      const arr = await res.json();
+      if (Array.isArray(arr) && arr[0] && arr[0].geometry && Array.isArray(arr[0].geometry.coordinates)) {
+        const lng = parseFloat(arr[0].geometry.coordinates[0]);
+        const lat = parseFloat(arr[0].geometry.coordinates[1]);
+        if (validJpCoord(lat, lng)) return { lat, lng, approx: false };
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  async function queryNominatim(q) {
+    if (!q || q.length < 2) return null;
+    try {
+      const res = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=jp&q=' + encodeURIComponent(q));
+      if (!res.ok) return null;
+      const arr = await res.json();
+      if (Array.isArray(arr) && arr[0]) {
+        const lat = parseFloat(arr[0].lat);
+        const lng = parseFloat(arr[0].lon);
+        if (validJpCoord(lat, lng)) return { lat, lng, approx: false };
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  async function queryPhoton(q) {
+    if (!q || q.length < 2) return null;
+    try {
+      const res = await fetch('https://photon.komoot.io/api/?limit=3&q=' + encodeURIComponent(q));
+      if (!res.ok) return null;
+      const data = await res.json();
+      const feats = data && Array.isArray(data.features) ? data.features : [];
+      for (const f of feats) {
+        const c = f && f.geometry && f.geometry.coordinates;
+        if (Array.isArray(c) && c.length >= 2) {
+          const lng = parseFloat(c[0]);
+          const lat = parseFloat(c[1]);
+          if (validJpCoord(lat, lng)) return { lat, lng, approx: false };
+        }
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  async function geocodePrecise(item) {
+    const cAddr = cleanJpAddr(item.addr);
+    const cName = String(item.name || '').replace(/[（(][^）)]*[）)]/g, ' ').replace(/\s+/g, ' ').trim();
+    const areaHint = /由布院|湯布院|金鱗湖/.test(item.addr + item.name) ? '大分県由布市湯布院町' : getCityHint();
+
+    if (/\d/.test(cAddr)) {
+      const g1 = await queryGSI(cAddr);
+      if (g1) return g1;
+      const n1 = await queryNominatim(cAddr);
+      if (n1) return n1;
+    }
+
+    const p1 = await queryPhoton(cName + ' ' + areaHint);
+    if (p1) return p1;
+
+    const n2 = await queryNominatim(cName + ' ' + areaHint);
+    if (n2) return n2;
+
+    return null;
+  }
+
+  function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+  async function refineApproxCoords(forceRetry) {
+    if (geocodingBusy) return;
+    if (forceRetry) {
+      Object.keys(geoCache).forEach(k => {
+        if (geoCache[k] && geoCache[k].approx) geoCache[k].tried = false;
+      });
+    }
+    const targets = getActiveCustomFoods().filter(it => it.needsRefine || (forceRetry && it.approx));
+    if (!targets.length) {
+      if (forceRetry) syncMapNow();
+      return;
+    }
+
+    geocodingBusy = true;
+    renderMapStatusBar('⏳ 正在精準校正新增餐廳位置 (0/' + targets.length + ')...');
+
+    try {
+      for (let i = 0; i < targets.length; i++) {
+        const it = targets[i];
+        renderMapStatusBar('⏳ 校正定位 (' + (i + 1) + '/' + targets.length + ')：' + it.name);
+        const exact = await geocodePrecise(it);
+        if (exact) {
+          geoCache[it.id] = { lat: exact.lat, lng: exact.lng, approx: false, tried: true, key: it.gKey };
+        } else {
+          geoCache[it.id] = { lat: it.lat, lng: it.lng, approx: true, tried: true, key: it.gKey };
+        }
+        saveGeoCache();
+        lastCustomSig = '';
+        syncMapNow();
+        if (i < targets.length - 1) await sleep(350);
+      }
+    } finally {
+      geocodingBusy = false;
+      syncMapNow();
+    }
+  }
+
+  // ==================== 6. 狀態列 & 一鍵縮放睇晒 ====================
+  function renderMapStatusBar(customMsg) {
+    const legend = document.getElementById('food-legend');
+    const mapCard = legend ? legend.closest('.card') : document.querySelector('#tab-food .leaflet-container')?.closest('.card');
+    if (!mapCard) return;
+
+    let bar = document.getElementById('p16-map-bar');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'p16-map-bar';
+      bar.className = 'p16-map-bar';
+      if (legend) legend.insertAdjacentElement('afterend', bar);
+      else mapCard.appendChild(bar);
+    }
+
+    const totalVis = visBuiltinCount + visCustomCount;
+    const msg = customMsg || (
+      '🗺️ 地圖已同步：顯示 ' + totalVis + ' 間（★ 新增 ' + visCustomCount + ' 間' +
+      (hiddenDeletedCount > 0 ? ('・已移走 ' + hiddenDeletedCount + ' 間已刪') : '') + '）'
+    );
+
+    bar.innerHTML =
+      '<div class="p16-map-stat">' + esc16(msg) + '</div>' +
+      '<div class="p16-map-btns">' +
+        '<button type="button" class="p16-mini-btn" id="p16-btn-regeo" ' + (geocodingBusy ? 'disabled' : '') + '>📍 校準定位</button>' +
+        '<button type="button" class="p16-mini-btn navy" id="p16-btn-fit">🎯 縮放睇晒</button>' +
+      '</div>';
+  }
+
+  function fitAllVisiblePins() {
+    if (!theMap || !window.L) return;
+    const pts = [];
+
+    for (const info of builtinRegistry.values()) {
+      if (info.parent && info.parent.hasLayer && info.parent.hasLayer(info.layer)) {
+        const ll = info.layer.getLatLng && info.layer.getLatLng();
+        if (ll && validJpCoord(ll.lat, ll.lng)) pts.push([ll.lat, ll.lng]);
+      }
+    }
+    Object.values(customMarkersById).forEach(m => {
+      const ll = m.getLatLng && m.getLatLng();
+      if (ll && validJpCoord(ll.lat, ll.lng)) pts.push([ll.lat, ll.lng]);
+    });
+
+    if (pts.length >= 2) {
+      theMap.fitBounds(L.latLngBounds(pts), { padding: [26, 26], maxZoom: 15 });
+    } else if (pts.length === 1) {
+      theMap.flyTo(pts[0], 15, { duration: 0.6 });
+    }
+  }
+
+  // ==================== 7. 事件與監聽 ====================
+  function bindEvents() {
+    document.addEventListener('click', (e) => {
+      const t = e.target;
+
+      if (t.closest('#p16-btn-regeo')) {
+        refineApproxCoords(true);
+        return;
+      }
+
+      if (t.closest('#p16-btn-fit')) {
+        fitAllVisiblePins();
+        return;
+      }
+
+      if (t.closest('[data-tab="food"]')) {
+        setTimeout(() => { probeExistingMap(); syncMapNow(); refineApproxCoords(false); }, 120);
+        setTimeout(() => { probeExistingMap(); syncMapNow(); }, 450);
+      }
+
+      if (t.closest('[data-p8-del-builtin-food], [data-p8-res-food], #p8-res-all-foods, #sp3-btn-save-food, [data-sp3-del-food], [data-sp3-cat], [data-sp3-res], #p10-btn-save, #p11-commit-all, [data-p11-commit], [data-fav-food], [data-food-radius], [data-food-center]')) {
+        setTimeout(() => {
+          syncMapNow();
+          refineApproxCoords(false);
+        }, 120);
+        setTimeout(syncMapNow, 380);
+      }
+
+      if (t.closest('[data-stop-prop="1"], button, a, input, select')) return;
+      const customCard = t.closest('.food-card.sp3-custom-card');
+      if (customCard && theMap) {
+        const fid = customCard.getAttribute('data-fly-food');
+        const marker = fid ? customMarkersById[fid] : null;
+        if (marker) {
+          const mapEl = document.querySelector('#tab-food .leaflet-container');
+          if (mapEl) mapEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          setTimeout(() => {
+            theMap.flyTo(marker.getLatLng(), 16, { duration: 0.6 });
+            marker.openPopup();
+          }, 220);
+        }
+      }
+    });
+  }
+
+  function bootPack16() {
+    loadGeoCache();
+    installLeafletHooks();
+    bindEvents();
+
+    const listEl = getFoodListEl();
+    if (listEl) {
+      foodObs = new MutationObserver(() => scheduleMapSync(80));
+      foodObs.observe(listEl, { childList: true, attributes: true, attributeFilter: ['class'], subtree: true });
+    }
+
+    probeExistingMap();
+    setTimeout(() => { probeExistingMap(); syncMapNow(); refineApproxCoords(false); }, 500);
+    setTimeout(() => { probeExistingMap(); syncMapNow(); }, 1500);
+  }
+
+  // 立即同步執行 Hook（搶喺舊版 v14 之前停用佢，並捕獲地圖實例）
+  installLeafletHooks();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootPack16);
+  else bootPack16();
+})();
+</script>
+<!-- ===== END UPGRADE PACK v16 ===== -->
 </body>
 </html>
