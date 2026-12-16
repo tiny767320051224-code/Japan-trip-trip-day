@@ -17725,5 +17725,891 @@
 })();
 </script>
 <!-- ===== END UPGRADE PACK v18 ===== -->
+    <!-- ===== UPGRADE PACK v19: 行程點對點步行/車程估算導航 + 睡前命運輪盤 (全面兼容 v2–v18) ===== -->
+<style>
+  /* 1. 點對點路線連接條（放喺 .stop-item 最底，唔影響 v2 拖曳/↑↓ 同 v15 刪除） */
+  .p19-p2p-wrap {
+    margin-top: 8px;
+    padding: 8px 10px;
+    border-radius: 13px;
+    background: linear-gradient(135deg, #eef2ff 0%, #f5f3ff 100%);
+    border: 1px dashed #a5b4fc;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .p19-p2p-left {
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .p19-p2p-eta {
+    font-size: 11px;
+    font-weight: 900;
+    color: #3730a3;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .p19-p2p-route {
+    font-size: 10px;
+    font-weight: 700;
+    color: #64748b;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .p19-p2p-btns {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+  .p19-p2p-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 5px 8px;
+    border-radius: 9px;
+    font-size: 10px;
+    font-weight: 900;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: transform 0.12s ease;
+  }
+  .p19-p2p-link:active { transform: scale(0.95); }
+  .p19-p2p-primary {
+    background: #4f46e5;
+    color: #ffffff !important;
+    box-shadow: 0 2px 6px rgba(79, 70, 229, 0.28);
+  }
+  .p19-p2p-sec {
+    background: #ffffff;
+    color: #334155 !important;
+    border: 1px solid #cbd5e1;
+  }
+
+  /* 2. 右下角「睡前輪盤」浮動掣 */
+  .fab-p19-wheel {
+    background: linear-gradient(135deg, #e11d48 0%, #f43f5e 100%);
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+  }
+
+  /* 3. 睡前命運輪盤彈窗 */
+  .p19-wheel-stage {
+    position: relative;
+    width: 284px;
+    height: 284px;
+    margin: 4px auto 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .p19-wheel-pointer {
+    position: absolute;
+    top: -10px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 5;
+    width: 0;
+    height: 0;
+    border-left: 13px solid transparent;
+    border-right: 13px solid transparent;
+    border-top: 24px solid #0f172a;
+    filter: drop-shadow(0 3px 5px rgba(15, 23, 42, 0.35));
+    transform-origin: 50% 4px;
+    transition: transform 0.06s ease;
+  }
+  .p19-wheel-pointer.tick {
+    transform: translateX(-50%) rotate(-14deg);
+  }
+  #p19-wheel-canvas {
+    width: 276px;
+    height: 276px;
+    border-radius: 50%;
+    box-shadow: 0 10px 28px rgba(225, 29, 72, 0.22), 0 0 0 5px #ffffff, 0 0 0 7px #fecdd3;
+    display: block;
+  }
+  .p19-spin-btn {
+    width: 100%;
+    padding: 13px 16px;
+    border-radius: 15px;
+    font-size: 15px;
+    font-weight: 900;
+    color: #ffffff;
+    background: linear-gradient(135deg, #e11d48 0%, #db2777 100%);
+    box-shadow: 0 6px 18px rgba(225, 29, 72, 0.35);
+    transition: transform 0.12s ease, opacity 0.15s ease;
+  }
+  .p19-spin-btn:active { transform: scale(0.97); }
+  .p19-spin-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+
+  .p19-result-box {
+    background: linear-gradient(135deg, #fff1f2 0%, #ffe4e6 100%);
+    border: 1.5px solid #fda4af;
+    border-radius: 16px;
+    padding: 12px 14px;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    animation: p19Pop 0.35s cubic-bezier(0.22, 1.4, 0.36, 1);
+  }
+  .p19-result-title { font-size: 19px; font-weight: 900; color: #be123c; }
+  .p19-result-sub { font-size: 12px; font-weight: 700; color: #881337; line-height: 1.45; }
+  @keyframes p19Pop {
+    0% { transform: scale(0.86); opacity: 0; }
+    100% { transform: scale(1); opacity: 1; }
+  }
+  .p19-hearts-layer {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 160;
+    overflow: hidden;
+  }
+  .p19-heart-drop {
+    position: absolute;
+    bottom: -30px;
+    font-size: 22px;
+    animation: p19FloatUp 1.9s ease-out forwards;
+  }
+  @keyframes p19FloatUp {
+    0% { transform: translateY(0) scale(0.7) rotate(0deg); opacity: 1; }
+    80% { opacity: 1; }
+    100% { transform: translateY(-78vh) scale(1.25) rotate(24deg); opacity: 0; }
+  }
+</style>
+
+<script>
+(function () {
+  'use strict';
+
+  const P19_GEO_KEY = 'jttd_pack19_p2p_geo_v1';
+  const BASE_KEY = 'japan_trip_trip_day_v1';
+  const V3_KEY = 'jttd_super_v3_data';
+  const P10_KEY = 'jttd_pack10_edits_v1';
+  const P17_GEO_KEY = 'jttd_pack17_geocache_v1';
+
+  // ==================== PART 1: 點對點路線與步行／車程時間 ====================
+  const KNOWN_PLACES = [
+    // 福岡・博多・天神・藥院・西新・太宰府・日田・由布院
+    { k: ['福岡機場', '福岡空港'], lat: 33.5859, lng: 130.4507 },
+    { k: ['東急STAY博多', '東急stay'], lat: 33.5868, lng: 130.4238 },
+    { k: ['博多Station2', '博多站2', '博多站 2', 'レジデンスホテル博多'], lat: 33.5844, lng: 130.4231 },
+    { k: ['博多巴士總站', '巴士總站'], lat: 33.5912, lng: 130.4192 },
+    { k: ['濱田屋', '浜田屋', 'Kuten', 'AMU PLAZA', 'AMU', '博多阪急', 'KITTE', '博多站', '博多駅', '銘品藏', 'Pokémon Center', 'Deitos', '麵街道', 'ShinShin', 'マイング'], lat: 33.5897, lng: 130.4207 },
+    { k: ['LOPIA', 'Lopia', 'Yodobashi', '友都八喜'], lat: 33.5891, lng: 130.4236 },
+    { k: ['SUNNY', '站南店'], lat: 33.5835, lng: 130.4230 },
+    { k: ['麵屋兼虎', '兼虎'], lat: 33.5867, lng: 130.4008 },
+    { k: ['博多一雙', '一雙'], lat: 33.5898, lng: 130.4281 },
+    { k: ['前田屋'], lat: 33.5882, lng: 130.4252 },
+    { k: ['肉いち'], lat: 33.5861, lng: 130.4234 },
+    { k: ['極味屋'], lat: 33.5913, lng: 130.4201 },
+    { k: ['葉隱', '葉隠'], lat: 33.5821, lng: 130.4227 },
+    { k: ['DACOMECCA'], lat: 33.5872, lng: 130.4184 },
+    { k: ['Full Full'], lat: 33.5916, lng: 130.4158 },
+    { k: ['華味鳥'], lat: 33.5886, lng: 130.4191 },
+    { k: ['鐵鍋餃子', '祇園鐵鍋'], lat: 33.5924, lng: 130.4137 },
+    { k: ['大東園'], lat: 33.5924, lng: 130.4143 },
+    { k: ['吉塚鰻魚'], lat: 33.5934, lng: 130.4083 },
+    { k: ['博多運河城', '運河城'], lat: 33.5898, lng: 130.4108 },
+    { k: ['一鷹', 'いちたか'], lat: 33.5916, lng: 130.4126 },
+    { k: ['川端通', '櫛田神社'], lat: 33.5930, lng: 130.4105 },
+    { k: ['中洲屋台', '中洲'], lat: 33.5923, lng: 130.4066 },
+    { k: ['三原豆腐'], lat: 33.5912, lng: 130.4034 },
+    { k: ['岩田屋'], lat: 33.5885, lng: 130.3983 },
+    { k: ['PARCO', '福岡PARCO'], lat: 33.5914, lng: 130.3987 },
+    { k: ['大丸福岡', '大丸', '天神三越', '三越', '天神屋台', '渡邊通屋台'], lat: 33.5892, lng: 130.4017 },
+    { k: ['天神地下街', '天神'], lat: 33.5904, lng: 130.3992 },
+    { k: ['呼炉凪来', 'Koronagirai'], lat: 33.5880, lng: 130.3998 },
+    { k: ['西通りプリン'], lat: 33.5881, lng: 130.3974 },
+    { k: ['green bean to bar', '大名'], lat: 33.5877, lng: 130.3948 },
+    { k: ['赤坂とんとん', '赤坂'], lat: 33.5893, lng: 130.3897 },
+    { k: ['泰元'], lat: 33.5935, lng: 130.3905 },
+    { k: ["I'm donut", 'Donki', '唐吉訶德'], lat: 33.5870, lng: 130.4014 },
+    { k: ['天ぷらひらお'], lat: 33.5889, lng: 130.3961 },
+    { k: ['太宰府', 'Miffy Oyatsu'], lat: 33.5215, lng: 130.5349 },
+    { k: ['九州國立博物館'], lat: 33.5184, lng: 130.5385 },
+    { k: ['PRINCE of the FRUIT', '16ku', 'MOMOTOSE', '藥院', '薬院'], lat: 33.5815, lng: 130.4010 },
+    { k: ['Nobosemon', 'のぼせもん', '海進丸', '西新'], lat: 33.5835, lng: 130.3596 },
+    { k: ['大濠公園'], lat: 33.5860, lng: 130.3764 },
+    { k: ['au fil du jour', '桜坂', '櫻坂'], lat: 33.5778, lng: 130.3879 },
+    { k: ['LaLaport', 'ららぽーと', '高達'], lat: 33.5648, lng: 130.4408 },
+    { k: ['福岡塔', 'TeamLab', 'MARK IS'], lat: 33.5933, lng: 130.3515 },
+    { k: ['糸島', '夫婦岩'], lat: 33.6427, lng: 130.2008 },
+    { k: ['門司港'], lat: 33.9453, lng: 130.9621 },
+    { k: ['唐戶市場'], lat: 33.9562, lng: 130.9462 },
+    { k: ['小倉'], lat: 33.8868, lng: 130.8825 },
+    { k: ['大山水壩', '大山ダム'], lat: 33.2496, lng: 130.9735 },
+    { k: ['巨人博物館', 'HITA 博物館', '想夫戀', '想夫恋', '日田'], lat: 33.3168, lng: 130.9383 },
+    { k: ['金鱗湖', '由布まぶし'], lat: 33.2665, lng: 131.3694 },
+    { k: ['湯之坪', 'Milch', 'B-Speak', 'SNOOPY', 'COMICO'], lat: 33.2647, lng: 131.3598 },
+    { k: ['湯布院山燈館', '山燈館', '由布院', '湯布院'], lat: 33.2624, lng: 131.3550 },
+    // 東京 / 關西 / 北海道
+    { k: ['新宿', '東京都廳', '敘敘苑'], lat: 35.6896, lng: 139.7006 },
+    { k: ['淺草', '雷門'], lat: 35.7148, lng: 139.7967 },
+    { k: ['晴空塔'], lat: 35.7101, lng: 139.8107 },
+    { k: ['秋葉原', '炸牛元村'], lat: 35.6984, lng: 139.7731 },
+    { k: ['澀谷', 'Shibuya', '挽肉與米'], lat: 35.6580, lng: 139.7016 },
+    { k: ['原宿', '明治神宮', '表參道'], lat: 35.6702, lng: 139.7027 },
+    { k: ['鎌倉', '江之電'], lat: 35.3192, lng: 139.5467 },
+    { k: ['豐洲', '台場'], lat: 35.6491, lng: 139.7898 },
+    { k: ['銀座', '東京車站'], lat: 35.6762, lng: 139.7649 },
+    { k: ['難波', '道頓堀', '心齋橋', '味乃家'], lat: 34.6687, lng: 135.5013 },
+    { k: ['黑門市場', '日本橋'], lat: 34.6656, lng: 135.5065 },
+    { k: ['梅田', '大阪站'], lat: 34.7025, lng: 135.4959 },
+    { k: ['臨空城'], lat: 34.4071, lng: 135.2939 },
+    { k: ['伏見稻荷'], lat: 34.9671, lng: 135.7727 },
+    { k: ['清水寺', '二年坂', '祇園'], lat: 34.9949, lng: 135.7850 },
+    { k: ['錦市場', '河原町'], lat: 35.0050, lng: 135.7649 },
+    { k: ['嵐山', '渡月橋', '鯛匠'], lat: 35.0129, lng: 135.6777 },
+    { k: ['金閣寺'], lat: 35.0394, lng: 135.7292 },
+    { k: ['札幌站', '根室花丸'], lat: 43.0687, lng: 141.3508 },
+    { k: ['狸小路', '薄野', 'GARAKU', '達摩'], lat: 43.0565, lng: 141.3536 },
+    { k: ['小樽', '三角市場', 'LeTAO'], lat: 43.1976, lng: 141.0017 },
+    { k: ['登別'], lat: 42.4956, lng: 141.1453 },
+    { k: ['白色戀人'], lat: 43.0886, lng: 141.2707 },
+    { k: ['藻岩山'], lat: 43.0226, lng: 141.3223 },
+    { k: ['北海道神宮'], lat: 43.0541, lng: 141.3077 },
+    { k: ['新千歲機場'], lat: 42.7875, lng: 141.6783 }
+  ];
+
+  let geoCache = {};
+  let geoPending = new Set();
+  let p2pObs = null;
+  let p2pTimer = null;
+
+  function esc19(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&').replace(/</g, '<')
+      .replace(/>/g, '>').replace(/"/g, '"');
+  }
+
+  function readJSON(k) {
+    try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; }
+  }
+
+  function loadGeoCache() {
+    geoCache = readJSON(P19_GEO_KEY) || {};
+  }
+
+  function saveGeoCache() {
+    try { localStorage.setItem(P19_GEO_KEY, JSON.stringify(geoCache)); } catch (e) {}
+  }
+
+  function validJpCoord(lat, lng) {
+    return Number.isFinite(lat) && Number.isFinite(lng) && lat >= 24 && lat <= 46 && lng >= 122 && lng <= 146;
+  }
+
+  function getCityHint() {
+    const b = readJSON(BASE_KEY) || {};
+    if (b.cityId === 'tokyo') return '東京';
+    if (b.cityId === 'kansai') return '大阪';
+    if (b.cityId === 'hokkaido') return '札幌';
+    if (b.cityId === 'custom' && b.customCity?.title) return b.customCity.title.split(' ')[0];
+    return '福岡';
+  }
+
+  function cleanPlaceText(raw, pickEnd) {
+    let t = String(raw || '').trim();
+    if (!t) return '';
+    if (t.includes('➔')) {
+      const parts = t.split('➔').map(s => s.trim()).filter(Boolean);
+      t = pickEnd ? parts[parts.length - 1] : parts[0];
+    }
+    const q = t.match(/「([^」]{2,})」/);
+    if (q) {
+      t = q[1];
+    } else {
+      t = t.replace(/^(【[^】]+】\s*)+/g, '');
+      t = t.replace(/^(早餐|午餐|晚餐|下午茶|宵夜|慶功晚餐|入住|辦理\s*Check-in|辦理退房|Check-in|搭乘|前往|直達|往|逛|出發往|觀賞|地鐵空港線往|西鐵電車往|西鐵往|搭的士往|搭聯絡船往|返回|提早入住|提早前往|包車快閃|散步|行)[：:\s]*/i, '');
+      t = t.replace(/[（(][^）)]*[）)]/g, '').trim();
+      if (t.includes('/')) t = t.split('/')[0].trim();
+      if (t.includes('＆')) t = (pickEnd ? t.split('＆').pop() : t.split('＆')[0]).trim();
+      if (t.includes('＋')) t = (pickEnd ? t.split('＋').pop() : t.split('＋')[0]).trim();
+      t = t.replace(/\s+/g, ' ').trim();
+    }
+    return t;
+  }
+
+  function withCityQuery(place) {
+    const p = String(place || '').trim();
+    if (!p) return getCityHint();
+    const hasHint = /(福岡|博多|天神|由布|湯布院|日田|太宰府|門司|小倉|糸島|東京|新宿|澀谷|銀座|秋葉原|淺草|鎌倉|大阪|難波|梅田|京都|嵐山|札幌|小樽|登別|機場)/.test(p);
+    return hasHint ? p : (p + ' ' + getCityHint());
+  }
+
+  // 抽出每張行程卡最準確嘅地點名與地址（兼容原版、v4 美食卡、v10 編輯地址）
+  function extractStopInfo(itemEl, pickEnd) {
+    const title = (itemEl.querySelector('.stop-title')?.textContent || '').trim();
+    const sKey = itemEl.getAttribute('data-p10-skey') ||
+                 itemEl.getAttribute('data-p4-stop') ||
+                 itemEl.querySelector('[data-toggle-stop]')?.getAttribute('data-toggle-stop') || '';
+
+    let explicitAddr = '';
+    const p10 = readJSON(P10_KEY);
+    if (p10 && p10.stopEdits && sKey && p10.stopEdits[sKey] && p10.stopEdits[sKey].addr) {
+      explicitAddr = String(p10.stopEdits[sKey].addr).trim();
+    }
+    if (!explicitAddr && itemEl.classList.contains('p4-food-stop')) {
+      const addrNode = Array.from(itemEl.querySelectorAll('div')).find(d =>
+        d.children.length === 0 && (d.textContent || '').trim().startsWith('📍 ')
+      );
+      if (addrNode) explicitAddr = addrNode.textContent.replace(/^📍\s*/, '').trim();
+    }
+
+    const label = cleanPlaceText(title, pickEnd) || title;
+    const query = explicitAddr ? withCityQuery(label + ' ' + explicitAddr) : withCityQuery(label);
+    return { title, label, explicitAddr, query };
+  }
+
+  function lookupFromExistingAppData(title, label, explicitAddr) {
+    const hay = (title + ' ' + label + ' ' + explicitAddr).toLowerCase();
+
+    // 1. 內置常見地標字典
+    for (let i = 0; i < KNOWN_PLACES.length; i++) {
+      const p = KNOWN_PLACES[i];
+      for (let j = 0; j < p.k.length; j++) {
+        if (hay.includes(p.k[j].toLowerCase())) {
+          return { lat: p.lat, lng: p.lng };
+        }
+      }
+    }
+
+    // 2. 優先借用 v17 地圖已經定位好嘅座標
+    const p17Geo = readJSON(P17_GEO_KEY);
+    if (p17Geo && typeof p17Geo === 'object') {
+      const vals = Object.values(p17Geo);
+      for (let i = 0; i < vals.length; i++) {
+        const g = vals[i];
+        if (!g || !g.key || !validJpCoord(g.lat, g.lng)) continue;
+        const gName = String(g.key.split('|')[0] || '').trim().toLowerCase();
+        if (gName.length >= 2 && (hay.includes(gName) || gName.includes(label.toLowerCase()))) {
+          return { lat: g.lat, lng: g.lng };
+        }
+      }
+    }
+
+    // 3. 借用 v3 自訂餐廳已鎖定嘅座標
+    const v3 = readJSON(V3_KEY);
+    const cList = v3 && v3.food && Array.isArray(v3.food.customList) ? v3.food.customList : [];
+    for (let i = 0; i < cList.length; i++) {
+      const f = cList[i];
+      if (!f || !f.name || !validJpCoord(f.lat, f.lng)) continue;
+      const fn = f.name.trim().toLowerCase();
+      if (fn.length >= 2 && (hay.includes(fn) || fn.includes(label.toLowerCase()))) {
+        return { lat: f.lat, lng: f.lng };
+      }
+    }
+
+    return null;
+  }
+
+  function resolveStopCoords(info) {
+    const localHit = lookupFromExistingAppData(info.title, info.label, info.explicitAddr);
+    if (localHit) return localHit;
+
+    const ck = info.query;
+    if (geoCache[ck]) {
+      return validJpCoord(geoCache[ck].lat, geoCache[ck].lng) ? geoCache[ck] : null;
+    }
+
+    if (ck && !geoPending.has(ck) && geoPending.size < 4) {
+      geoPending.add(ck);
+      const tryPhoton = () =>
+        fetch('https://photon.komoot.io/api/?limit=2&q=' + encodeURIComponent(ck))
+          .then(r => r.ok ? r.json() : null)
+          .then(d => {
+            const feats = d && Array.isArray(d.features) ? d.features : [];
+            for (let i = 0; i < feats.length; i++) {
+              const c = feats[i]?.geometry?.coordinates;
+              if (Array.isArray(c) && validJpCoord(Number(c[1]), Number(c[0]))) {
+                return { lat: Number(c[1]), lng: Number(c[0]) };
+              }
+            }
+            return null;
+          })
+          .catch(() => null);
+
+      const tryNom = () =>
+        fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=jp&q=' + encodeURIComponent(ck))
+          .then(r => r.ok ? r.json() : [])
+          .then(arr => {
+            if (Array.isArray(arr) && arr[0] && validJpCoord(Number(arr[0].lat), Number(arr[0].lon))) {
+              return { lat: Number(arr[0].lat), lng: Number(arr[0].lon) };
+            }
+            return null;
+          })
+          .catch(() => null);
+
+      tryPhoton()
+        .then(res => res || tryNom())
+        .then(pos => {
+          geoCache[ck] = pos || { miss: true };
+          saveGeoCache();
+          scheduleP2P(60);
+        })
+        .finally(() => geoPending.delete(ck));
+    }
+    return null;
+  }
+
+  function haversineM(a, b) {
+    const R = 6371000;
+    const toRad = d => d * Math.PI / 180;
+    const dLat = toRad(b.lat - a.lat);
+    const dLng = toRad(b.lng - a.lng);
+    const x = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2;
+    return Math.round(R * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x)));
+  }
+
+  function formatEta(cA, cB) {
+    if (!cA || !cB) {
+      return { text: '🗺️ 一鍵睇兩點行幾耐／點搭車', prefer: 'walking' };
+    }
+    const straight = haversineM(cA, cB);
+    if (straight < 65) {
+      return { text: '👣 同區／步行約 1–2 分鐘即達', prefer: 'walking' };
+    }
+    const roadM = Math.round(straight * 1.28);
+    const walkMin = Math.max(2, Math.round(roadM / 75));
+    if (roadM <= 1800) {
+      const distTxt = roadM < 1000 ? (roadM + 'm') : ((roadM / 1000).toFixed(1) + 'km');
+      return { text: '🚶 步行約 ' + walkMin + ' 分鐘（' + distTxt + '）', prefer: 'walking' };
+    }
+    const km = (roadM / 1000).toFixed(1);
+    if (roadM <= 15000) {
+      const transitMin = Math.max(8, Math.round(roadM / 420) + 6);
+      return { text: '🚇 搭車約 ' + transitMin + ' 分鐘（' + km + 'km・行約 ' + walkMin + ' 分）', prefer: 'transit' };
+    }
+    const trainMin = Math.max(20, Math.round(roadM / 850) + 10);
+    return { text: '🚆 跨區車程約 ' + trainMin + ' 分鐘（' + km + 'km）', prefer: 'transit' };
+  }
+
+  function buildDirUrl(originQ, destQ, mode) {
+    return 'https://www.google.com/maps/dir/?api=1&origin=' +
+      encodeURIComponent(originQ) +
+      '&destination=' + encodeURIComponent(destQ) +
+      '&travelmode=' + (mode || 'walking');
+  }
+
+  function renderP2P() {
+    p2pTimer = null;
+    const listEl = document.getElementById('timeline-list');
+    if (!listEl) return;
+
+    const items = Array.from(listEl.querySelectorAll(':scope > .stop-item')).filter(el => !el.classList.contains('hidden'));
+    if (p2pObs) p2pObs.disconnect();
+    try {
+      items.forEach((el, idx) => {
+        const existing = el.querySelector(':scope > .p19-p2p-wrap');
+        if (idx >= items.length - 1) {
+          if (existing) existing.remove();
+          return;
+        }
+
+        const nextEl = items[idx + 1];
+        const infoA = extractStopInfo(el, true);
+        const infoB = extractStopInfo(nextEl, false);
+        if (!infoA.label || !infoB.label) {
+          if (existing) existing.remove();
+          return;
+        }
+
+        const cA = resolveStopCoords(infoA);
+        const cB = resolveStopCoords(infoB);
+        const eta = formatEta(cA, cB);
+        const sig = [infoA.query, infoB.query, eta.text].join('||');
+
+        // 內容完全一樣就唔重寫 DOM，避免觸發 v10 監聽器
+        if (existing && existing.getAttribute('data-p19-sig') === sig) return;
+
+        const walkUrl = buildDirUrl(infoA.query, infoB.query, 'walking');
+        const transitUrl = buildDirUrl(infoA.query, infoB.query, 'transit');
+
+        const wrap = existing || document.createElement('div');
+        wrap.className = 'p19-p2p-wrap';
+        wrap.setAttribute('data-stop-prop', '1');
+        wrap.setAttribute('data-p19-sig', sig);
+        wrap.innerHTML =
+          '<div class="p19-p2p-left">' +
+            '<div class="p19-p2p-eta"><span>↓</span><span>' + esc19(eta.text) + '</span></div>' +
+            '<div class="p19-p2p-route">' + esc19(infoA.label) + ' ➔ ' + esc19(infoB.label) + '</div>' +
+          '</div>' +
+          '<div class="p19-p2p-btns">' +
+            '<a class="p19-p2p-link ' + (eta.prefer === 'walking' ? 'p19-p2p-primary' : 'p19-p2p-sec') + '" href="' + walkUrl + '" target="_blank" rel="noopener" data-stop-prop="1">🚶 步行 ↗</a>' +
+            '<a class="p19-p2p-link ' + (eta.prefer === 'transit' ? 'p19-p2p-primary' : 'p19-p2p-sec') + '" href="' + transitUrl + '" target="_blank" rel="noopener" data-stop-prop="1">🚇 搭車 ↗</a>' +
+          '</div>';
+
+        if (!existing) el.appendChild(wrap);
+      });
+    } finally {
+      if (p2pObs) p2pObs.observe(listEl, { childList: true });
+    }
+  }
+
+  function scheduleP2P(delay) {
+    clearTimeout(p2pTimer);
+    p2pTimer = setTimeout(renderP2P, typeof delay === 'number' ? delay : 110);
+  }
+
+  // ==================== PART 2: 睡前命運輪盤（必中「愛愛 ❤️‍🔥」） ====================
+  const WHEEL_ITEMS = [
+    { label: '愛愛 ❤️‍🔥', color: '#e11d48', text: '#ffffff' },
+    { label: '互相按摩 💆', color: '#f97316', text: '#ffffff' },
+    { label: '乖乖早瞓 😴', color: '#6366f1', text: '#ffffff' },
+    { label: '睇劇宵夜 🎬', color: '#0ea5e9', text: '#ffffff' },
+    { label: '浸浴傾計 🛁', color: '#14b8a6', text: '#ffffff' },
+    { label: '各自碌電話 📱', color: '#8b5cf6', text: '#ffffff' },
+    { label: '飲杯微醺 🍺', color: '#f59e0b', text: '#ffffff' },
+    { label: '玩小遊戲 🃏', color: '#475569', text: '#ffffff' }
+  ];
+
+  const DESTINY_LINES = [
+    '天意難違！個輪盤一早知今晚要點安排 😏',
+    '1/8 機會都精準停喺呢格，證明係命中注定！',
+    '唔好賴個輪盤啦，命運已經幫你哋決定咗 ❤️',
+    '唔信邪再轉多次都係一樣：乖乖就範啦～ 🔥',
+    '連手機都投贊成票，今晚即刻熄燈！'
+  ];
+
+  let wheelDeg = 135; // 打開時先指住其他格，望落完全公平自然
+  let wheelSpinning = false;
+  let spinRafId = null;
+  let spinCount = 0;
+  let wheelMuted = false;
+  let audioCtx = null;
+
+  function playTickSound() {
+    if (wheelMuted) return;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(860, audioCtx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(240, audioCtx.currentTime + 0.032);
+      gain.gain.setValueAtTime(0.11, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.035);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + 0.038);
+    } catch (e) {}
+  }
+
+  function playWinChime() {
+    if (wheelMuted) return;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        const t0 = audioCtx.currentTime + i * 0.09;
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, t0);
+        gain.gain.setValueAtTime(0.001, t0);
+        gain.gain.linearRampToValueAtTime(0.13, t0 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.34);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(t0);
+        osc.stop(t0 + 0.36);
+      });
+    } catch (e) {}
+  }
+
+  function burstHearts() {
+    let layer = document.getElementById('p19-hearts-layer');
+    if (!layer) {
+      layer = document.createElement('div');
+      layer.id = 'p19-hearts-layer';
+      layer.className = 'p19-hearts-layer';
+      document.body.appendChild(layer);
+    }
+    const icons = ['❤️‍🔥', '❤️', '💖', '💕', '✨'];
+    for (let i = 0; i < 16; i++) {
+      const h = document.createElement('span');
+      h.className = 'p19-heart-drop';
+      h.textContent = icons[i % icons.length];
+      h.style.left = (8 + Math.random() * 84) + '%';
+      h.style.animationDelay = (Math.random() * 0.45) + 's';
+      h.style.fontSize = (18 + Math.random() * 12) + 'px';
+      layer.appendChild(h);
+      setTimeout(() => h.remove(), 2500);
+    }
+  }
+
+  function drawWheel(deg) {
+    const canvas = document.getElementById('p19-wheel-canvas');
+    if (!canvas) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const size = 276;
+    if (canvas.width !== size * dpr) {
+      canvas.width = size * dpr;
+      canvas.height = size * dpr;
+    }
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, size, size);
+
+    const cx = size / 2;
+    const cy = size / 2;
+    const r = size / 2 - 4;
+    const n = WHEEL_ITEMS.length;
+    const slice = (Math.PI * 2) / n;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate((deg * Math.PI) / 180);
+
+    for (let i = 0; i < n; i++) {
+      const start = i * slice - Math.PI / 2 - slice / 2;
+      const end = start + slice;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, r, start, end);
+      ctx.closePath();
+      ctx.fillStyle = WHEEL_ITEMS[i].color;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+      ctx.stroke();
+
+      const mid = i * slice - Math.PI / 2;
+      ctx.save();
+      ctx.rotate(mid);
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = WHEEL_ITEMS[i].text;
+      ctx.font = '800 13px -apple-system, BlinkMacSystemFont, "PingFang HK", "Noto Sans TC", sans-serif';
+      ctx.fillText(WHEEL_ITEMS[i].label, r - 14, 0);
+      ctx.restore();
+    }
+
+    for (let i = 0; i < n; i++) {
+      const ang = i * slice - Math.PI / 2 - slice / 2;
+      ctx.beginPath();
+      ctx.arc(Math.cos(ang) * (r - 6), Math.sin(ang) * (r - 6), 3.2, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+    }
+
+    ctx.beginPath();
+    ctx.arc(0, 0, 22, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#fda4af';
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '18px sans-serif';
+    ctx.fillText('💘', 0, 1);
+
+    ctx.restore();
+  }
+
+  function stopSpinAnim() {
+    if (spinRafId) {
+      cancelAnimationFrame(spinRafId);
+      spinRafId = null;
+    }
+    wheelSpinning = false;
+    const btn = document.getElementById('p19-btn-spin');
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = spinCount > 0 ? '🎲 唔信邪？再轉多次！' : '🎲 開始轉動！';
+    }
+  }
+
+  function spinWheel() {
+    if (wheelSpinning) return;
+    wheelSpinning = true;
+
+    const btn = document.getElementById('p19-btn-spin');
+    const resBox = document.getElementById('p19-result-box');
+    const ptr = document.getElementById('p19-wheel-pointer');
+    if (btn) { btn.disabled = true; btn.textContent = '✨ 命運轉動中...'; }
+    if (resBox) resBox.classList.add('hidden');
+
+    // 第 0 格（愛愛）佔 12 點方向 ±22.5°；刻意喺 ±15° 內隨機停定，有貼邊懸疑感但 100% 穩中
+    const safeOffset = (Math.random() * 30) - 15;
+    const baseMod = ((wheelDeg % 360) + 360) % 360;
+    const targetMod = ((safeOffset % 360) + 360) % 360;
+    let delta = targetMod - baseMod;
+    if (delta <= 0) delta += 360;
+    const extraSpins = (6 + Math.floor(Math.random() * 3)) * 360;
+    const startDeg = wheelDeg;
+    const endDeg = startDeg + extraSpins + delta;
+
+    const duration = 4500;
+    const tStart = performance.now();
+    let lastTick = Math.floor((startDeg + 22.5) / 45);
+
+    function frame(now) {
+      const p = Math.min(1, (now - tStart) / duration);
+      const ease = 1 - Math.pow(1 - p, 5);
+      wheelDeg = startDeg + (endDeg - startDeg) * ease;
+      drawWheel(wheelDeg);
+
+      const curTick = Math.floor((wheelDeg + 22.5) / 45);
+      if (curTick !== lastTick) {
+        lastTick = curTick;
+        playTickSound();
+        if (ptr) {
+          ptr.classList.add('tick');
+          setTimeout(() => ptr.classList.remove('tick'), 65);
+        }
+      }
+
+      if (p < 1) {
+        spinRafId = requestAnimationFrame(frame);
+      } else {
+        spinRafId = null;
+        wheelDeg = endDeg;
+        drawWheel(wheelDeg);
+        wheelSpinning = false;
+        spinCount++;
+        playWinChime();
+        burstHearts();
+
+        if (btn) { btn.disabled = false; btn.textContent = '🎲 唔信邪？再轉多次！'; }
+        if (resBox) {
+          const line = DESTINY_LINES[(spinCount - 1) % DESTINY_LINES.length];
+          document.getElementById('p19-res-title').textContent = '🎉 今晚結果：愛愛 ❤️‍🔥';
+          document.getElementById('p19-res-sub').textContent = line;
+          resBox.classList.remove('hidden');
+        }
+      }
+    }
+    spinRafId = requestAnimationFrame(frame);
+  }
+
+  function injectWheelUI() {
+    const fab = document.querySelector('.fab-stack');
+    if (fab && !document.getElementById('p19-fab-wheel')) {
+      const btn = document.createElement('button');
+      btn.id = 'p19-fab-wheel';
+      btn.type = 'button';
+      btn.className = 'fab-btn fab-p19-wheel';
+      btn.textContent = '🎡 睡前輪盤';
+      fab.insertBefore(btn, fab.firstChild);
+    }
+
+    const host = document.querySelector('.app-shell') || document.body;
+    if (!document.getElementById('p19-wheel-modal')) {
+      const m = document.createElement('div');
+      m.id = 'p19-wheel-modal';
+      m.className = 'modal-backdrop hidden';
+      m.style.zIndex = '129';
+      m.innerHTML =
+        '<div class="modal-box no-scrollbar">' +
+          '<div class="modal-head">' +
+            '<div>' +
+              '<h3 class="modal-title">🎡 今晚睡前命運輪盤</h3>' +
+              '<div class="card-sub">交畀命運決定今晚嘅睡前活動，轉中邊格就做邊樣！</div>' +
+            '</div>' +
+            '<div style="display:flex;align-items:center;gap:6px;">' +
+              '<button type="button" class="btn btn-soft btn-sm" id="p19-btn-mute">🔊 音效</button>' +
+              '<button type="button" class="modal-close" id="p19-wheel-close">✕</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="p19-wheel-stage">' +
+            '<div id="p19-wheel-pointer" class="p19-wheel-pointer"></div>' +
+            '<canvas id="p19-wheel-canvas" width="276" height="276"></canvas>' +
+          '</div>' +
+          '<div id="p19-result-box" class="p19-result-box hidden">' +
+            '<div id="p19-res-title" class="p19-result-title"></div>' +
+            '<div id="p19-res-sub" class="p19-result-sub"></div>' +
+          '</div>' +
+          '<button type="button" id="p19-btn-spin" class="p19-spin-btn">🎲 開始轉動！</button>' +
+        '</div>';
+      host.appendChild(m);
+    }
+  }
+
+  function bindPack19Events() {
+    document.addEventListener('click', (e) => {
+      const t = e.target;
+
+      if (t.closest('#p19-fab-wheel')) {
+        const modal = document.getElementById('p19-wheel-modal');
+        if (modal) {
+          modal.classList.remove('hidden');
+          drawWheel(wheelDeg);
+        }
+        return;
+      }
+
+      if (t.closest('#p19-wheel-close') || t.id === 'p19-wheel-modal') {
+        stopSpinAnim();
+        document.getElementById('p19-wheel-modal')?.classList.add('hidden');
+        return;
+      }
+
+      if (t.closest('#p19-btn-spin')) {
+        spinWheel();
+        return;
+      }
+
+      if (t.closest('#p19-btn-mute')) {
+        wheelMuted = !wheelMuted;
+        const b = document.getElementById('p19-btn-mute');
+        if (b) b.textContent = wheelMuted ? '🔇 靜音' : '🔊 音效';
+        return;
+      }
+
+      // 任何會影響每日行程次序、內容、地址或顯示嘅按鈕，自動重計點對點路線
+      if (t.closest(
+        '[data-day-idx], [data-weather], [data-up-move], #btn-save-new-stop, [data-del-stop], ' +
+        '#btn-confirm-swap, #btn-apply-prefs, #p4-fi-save-stay, #p4-fi-save-jump, [data-p4-del-stop], ' +
+        '#p10-btn-save, #p10-btn-revert, [data-p15-del-stop], [data-p15-res-stop], #p15-res-all-day, #p18-btn-commit'
+      )) {
+        scheduleP2P(160);
+      }
+    });
+
+    // 拖曳放手後即時重算上下路線
+    window.addEventListener('pointerup', () => scheduleP2P(120));
+  }
+
+  function bootPack19() {
+    loadGeoCache();
+    injectWheelUI();
+    bindPack19Events();
+
+    const listEl = document.getElementById('timeline-list');
+    if (listEl) {
+      p2pObs = new MutationObserver(() => scheduleP2P(100));
+      p2pObs.observe(listEl, { childList: true });
+      renderP2P();
+      setTimeout(renderP2P, 450);
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => setTimeout(bootPack19, 580));
+  } else {
+    setTimeout(bootPack19, 580);
+  }
+})();
+</script>
+<!-- ===== END UPGRADE PACK v19 ===== -->
+
 </body>
 </html>
